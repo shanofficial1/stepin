@@ -171,8 +171,12 @@ class _BleScannerPageState extends State<BleScannerPage> {
                     Text(
                       'Estimated distance ${distance.metres.toStringAsFixed(2)} m',
                     ),
-                    if (distance.outsideCalibrationRange)
-                      const Text('No measured calibration coverage at this distance'),
+                    if (scanner.hasProvisionalCalibration(id))
+                      const Text(
+                        'Provisional calibration · measured range unavailable',
+                      )
+                    else if (distance.outsideCalibrationRange)
+                      const Text('Outside measured calibration range'),
                   ] else if (reading != null)
                     const Text('Distance unavailable'),
                 ],

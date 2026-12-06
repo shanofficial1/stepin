@@ -7,7 +7,7 @@ import 'package:way/config/bundled_site_config.dart';
 
 void main() {
   late String fixture;
-  const mapAsset = 'assets/maps/map.png';
+  const mapAsset = 'assets/maps/synthetic-test-floor.png';
 
   setUpAll(() async {
     fixture = await File('test/fixtures/synthetic_site.json').readAsString();

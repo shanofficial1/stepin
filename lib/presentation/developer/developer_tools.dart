@@ -3,9 +3,12 @@ import 'package:flutter/material.dart';
 import '../../app/ble_scan_controller.dart';
 import '../../app/corridor_position_controller.dart';
 import '../../app/fusion_controller.dart';
+import '../../config/site_config.dart';
 import '../../domain/path_segment.dart';
 import 'ble_scanner_page.dart';
 import 'corridor_position_page.dart';
+import 'map_configuration_page.dart';
+import 'map_coordinate_inspector.dart';
 import 'motion_test_page.dart';
 import 'pdr_test_page.dart';
 import 'sensor_fusion_page.dart';
@@ -17,6 +20,8 @@ class DeveloperTools extends StatelessWidget {
     this.position,
     this.path,
     this.fusion,
+    this.site,
+    this.onReferencesChanged,
     super.key,
   });
 
@@ -24,6 +29,8 @@ class DeveloperTools extends StatelessWidget {
   final CorridorPositionController? position;
   final PathSegment? path;
   final FusionController? fusion;
+  final SiteConfig? Function()? site;
+  final Future<void> Function(SiteConfig)? onReferencesChanged;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -31,6 +38,35 @@ class DeveloperTools extends StatelessWidget {
     body: SafeArea(
       child: ListView(
         children: [
+          if (site?.call() != null)
+            ListTile(
+              leading: const Icon(Icons.map_outlined),
+              title: const Text('Map and Beacon Configuration'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (context) => MapConfigurationPage(
+                    site: site!.call()!,
+                    scanner: scanner,
+                    fusion: fusion,
+                  ),
+                ),
+              ),
+            ),
+          if (site?.call()?.floorPlan != null && onReferencesChanged != null)
+            ListTile(
+              leading: const Icon(Icons.ads_click),
+              title: const Text('Map Coordinate Inspector'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (context) => MapCoordinateInspector(
+                    site: site!.call()!,
+                    onReferencesChanged: onReferencesChanged!,
+                  ),
+                ),
+              ),
+            ),
           ListTile(
             leading: const Icon(Icons.bluetooth_searching),
             title: const Text('BLE Scanner'),

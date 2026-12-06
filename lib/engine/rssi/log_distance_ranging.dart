@@ -10,9 +10,15 @@ final class LogDistanceRanging {
     if (model == null) return null;
     final min = model.minDistanceMeters;
     final max = model.maxDistanceMeters;
-    final validInterval = min != null && max != null &&
-        min.isFinite && max.isFinite && min > 0 && max > min;
-    if ((!validInterval && !(model.provisional && min == null && max == null)) ||
+    final validInterval =
+        min != null &&
+        max != null &&
+        min.isFinite &&
+        max.isFinite &&
+        min > 0 &&
+        max > min;
+    if ((!validInterval &&
+            !(model.provisional && min == null && max == null)) ||
         !model.referenceRssiDbm.isFinite ||
         !model.pathLossExponent.isFinite ||
         model.pathLossExponent <= 0 ||
@@ -30,7 +36,8 @@ final class LogDistanceRanging {
   // Provisional fits have no surveyed interval. One metre is the reference
   // in the supplied model and prevents an unmeasured near-field singularity.
   double get minimumModelDistance => _model.minDistanceMeters ?? 1;
-  double get maximumModelDistance => _model.maxDistanceMeters ?? double.infinity;
+  double get maximumModelDistance =>
+      _model.maxDistanceMeters ?? double.infinity;
 
   /// Forward prediction within the model's operational bounds.
   double? predictRssiDbm(double metres) {

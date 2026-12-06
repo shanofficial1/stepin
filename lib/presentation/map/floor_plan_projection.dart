@@ -12,8 +12,12 @@ final class FloorPlanProjection {
   FloorPlanProjection(this.site) {
     if (site.hasCorridorAlignment) {
       start = site.map.pixelAt(site.corridor.start);
-      rotation = math.pi / 2 +
-          math.atan2(site.corridor.end.y - site.corridor.start.y, site.corridor.end.x - site.corridor.start.x) +
+      rotation =
+          math.pi / 2 +
+          math.atan2(
+            site.corridor.end.y - site.corridor.start.y,
+            site.corridor.end.x - site.corridor.start.x,
+          ) +
           site.map.rotationRadians;
     } else {
       start = (x: 0, y: 0);
@@ -28,7 +32,9 @@ final class FloorPlanProjection {
   MapConfig get map => site.map;
   double get lengthMeters => site.corridor.lengthMeters;
   Rect get corridorBounds => Rect.fromLTRB(0, 0, 0, lengthMeters);
-  SvgViewBox get _box => site.floorPlan?.viewBox ?? (x: 0, y: 0, width: map.widthPixels, height: map.heightPixels);
+  SvgViewBox get _box =>
+      site.floorPlan?.viewBox ??
+      (x: 0, y: 0, width: map.widthPixels, height: map.heightPixels);
 
   Offset sceneAtSvg(MapPixel svg) {
     final dx = (svg.x - _box.x - start.x) / map.pixelsPerMeter;
@@ -37,8 +43,14 @@ final class FloorPlanProjection {
   }
 
   MapPixel svgAtScene(Offset point) => (
-    x: _box.x + start.x + (point.dx * _cos + point.dy * _sin) * map.pixelsPerMeter,
-    y: _box.y + start.y + (-point.dx * _sin + point.dy * _cos) * map.pixelsPerMeter,
+    x:
+        _box.x +
+        start.x +
+        (point.dx * _cos + point.dy * _sin) * map.pixelsPerMeter,
+    y:
+        _box.y +
+        start.y +
+        (-point.dx * _sin + point.dy * _cos) * map.pixelsPerMeter,
   );
 
   MapPixel? svgAtSite(SitePoint point) {
@@ -67,7 +79,12 @@ final class FloorPlanProjection {
     if (floor == null) return null;
     final svg = svgAtScene(scene);
     final box = floor.viewBox;
-    if (svg.x < box.x || svg.x > box.x + box.width || svg.y < box.y || svg.y > box.y + box.height) return null;
+    if (svg.x < box.x ||
+        svg.x > box.x + box.width ||
+        svg.y < box.y ||
+        svg.y > box.y + box.height) {
+      return null;
+    }
     final tolerance = toleranceMeters * map.pixelsPerMeter;
     String? closest(Map<String, MapSegment> segments) {
       var bestDistance = tolerance;
@@ -77,8 +94,11 @@ final class FloorPlanProjection {
         final start = Offset(segment.start.x, segment.start.y);
         final vector = Offset(segment.end.x, segment.end.y) - start;
         final delta = point - start;
-        final fraction = vector.distanceSquared == 0 ? 0.0 :
-            ((delta.dx * vector.dx + delta.dy * vector.dy) / vector.distanceSquared).clamp(0.0, 1.0);
+        final fraction = vector.distanceSquared == 0
+            ? 0.0
+            : ((delta.dx * vector.dx + delta.dy * vector.dy) /
+                      vector.distanceSquared)
+                  .clamp(0.0, 1.0);
         final distance = (delta - vector * fraction).distance;
         if (distance <= bestDistance) {
           bestDistance = distance;
@@ -87,9 +107,13 @@ final class FloorPlanProjection {
       }
       return best;
     }
+
     return (
       svg: svg,
-      roomino: (x: svg.x + floor.roominoOriginMm.x, y: svg.y + floor.roominoOriginMm.y),
+      roomino: (
+        x: svg.x + floor.roominoOriginMm.x,
+        y: svg.y + floor.roominoOriginMm.y,
+      ),
       geometryId: closest(floor.openings) ?? closest(floor.walls),
     );
   }

@@ -60,13 +60,19 @@ class _WayAppState extends State<WayApp> {
         if (snapshot.hasError) {
           return Scaffold(
             body: SafeArea(
-              child: Center(child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  const Text('Building configuration unavailable'),
-                  if (snapshot.error case FormatException(:final message)) Text(message, textAlign: TextAlign.center),
-                ]),
-              )),
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Building configuration unavailable'),
+                      if (snapshot.error case FormatException(:final message))
+                        Text(message, textAlign: TextAlign.center),
+                    ],
+                  ),
+                ),
+              ),
             ),
           );
         }

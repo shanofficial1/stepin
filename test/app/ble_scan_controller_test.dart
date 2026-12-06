@@ -30,6 +30,43 @@ void main() {
   });
 
   test(
+    'uses a configured MAC for a stable ID and omits a disabled beacon',
+    () async {
+      final deploymentScanner = _Scanner();
+      final deployment = BleScanController(
+        beacons: const [
+          BeaconConfig(
+            id: 'B1',
+            macAddress: '30:76:F5:60:21:9A',
+            position: (x: 0, y: 0, z: null),
+            calibration: null,
+          ),
+          BeaconConfig(
+            id: 'B2',
+            macAddress: '8C:94:DF:61:40:92',
+            enabled: false,
+            position: (x: 9.6, y: 0, z: null),
+            calibration: null,
+          ),
+        ],
+        scanner: deploymentScanner,
+      );
+      addTearDown(() async {
+        deployment.dispose();
+        await deploymentScanner.stream.close();
+      });
+      expect(deploymentScanner.filter.addresses, {'30:76:F5:60:21:9A': 'B1'});
+      expect(deploymentScanner.filter.advertisedNames, isEmpty);
+      deploymentScanner.resume(1, 100);
+      deploymentScanner.advertise('B1', 1, 110);
+      deploymentScanner.advertise('B2', 1, 120);
+      expect(deployment.detectedBeaconCount, 1);
+      expect(deployment.readingFor('B1')?.rssiDbm, -66);
+      expect(deployment.readingFor('B2'), isNull);
+    },
+  );
+
+  test(
     'normalizes address keys and preserves exact advertised names and IDs',
     () {
       expect(scanner.filter.addresses, {

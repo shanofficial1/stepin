@@ -9,13 +9,17 @@ typedef CameraPose = ({Offset centerMeters, double zoom});
 
 /// Screen projection for a corridor whose local axis runs down from (0, 0).
 final class CorridorCamera {
-  CorridorCamera(Size size, EdgeInsets safeArea, double lengthMeters, {Rect? fitBounds})
-    : fitArea = _fitArea(size, safeArea),
-      initialPose = (
-        centerMeters: fitBounds?.center ?? Offset(0, lengthMeters / 2),
-        zoom: MapViewportSettings.initialZoom,
-      ),
-      _fitBounds = fitBounds ?? Rect.fromLTWH(0, 0, 0, lengthMeters);
+  CorridorCamera(
+    Size size,
+    EdgeInsets safeArea,
+    double lengthMeters, {
+    Rect? fitBounds,
+  }) : fitArea = _fitArea(size, safeArea),
+       initialPose = (
+         centerMeters: fitBounds?.center ?? Offset(0, lengthMeters / 2),
+         zoom: MapViewportSettings.initialZoom,
+       ),
+       _fitBounds = fitBounds ?? Rect.fromLTWH(0, 0, 0, lengthMeters);
 
   final Rect fitArea;
   final CameraPose initialPose;
@@ -31,7 +35,10 @@ final class CorridorCamera {
     );
   }
 
-  late final _baseScale = math.min(fitArea.width / _fitBounds.width, fitArea.height / _fitBounds.height);
+  late final _baseScale = math.min(
+    fitArea.width / _fitBounds.width,
+    fitArea.height / _fitBounds.height,
+  );
 
   double scale(CameraPose pose) => pose.zoom * _baseScale;
 

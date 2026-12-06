@@ -13,7 +13,9 @@ void main() {
     WayApp(
       bleScanner: const AndroidBleScanner(),
       motionEvents: androidMotionEvents,
-      loadConfig: () async => references.restore(await loadBundledSiteConfig(rootBundle, requireMapAsset: false)),
+      loadConfig: () async => references.restore(
+        await loadBundledSiteConfig(rootBundle, requireMapAsset: false),
+      ),
       saveReferences: references.save,
     ),
   );

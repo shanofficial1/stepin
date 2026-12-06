@@ -15,18 +15,25 @@ void main() {
     fixture = await File('test/fixtures/synthetic_site.json').readAsString();
   });
 
-  testWidgets('launch shows no configured building in the production bundle', (
+  testWidgets('launch loads the measured building with alignment pending', (
     tester,
   ) async {
     await tester.runAsync(() async {
       app.main();
       await tester.pump();
-      await tester.pumpAndSettle();
+      for (
+        var i = 0;
+        i < 100 && find.text('Map alignment pending').evaluate().isEmpty;
+        i++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+      }
     });
 
-    expect(find.text('WAY'), findsOneWidget);
-    expect(find.text('No building configured'), findsOneWidget);
-    expect(find.text('Current position unavailable'), findsOneWidget);
+    expect(find.byKey(const Key('floor-plan-layer')), findsOneWidget);
+    expect(find.text('No building configured'), findsNothing);
+    expect(find.text('Map alignment pending'), findsOneWidget);
   });
 
   testWidgets('loads once and reports the configured building', (tester) async {

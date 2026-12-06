@@ -31,7 +31,9 @@ class _MapHomeState extends State<MapHome> {
   void didUpdateWidget(MapHome oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (_destination case final selected? when widget.site != oldWidget.site) {
-      _destination = widget.site?.destinations.where((room) => room.id == selected.id).firstOrNull;
+      _destination = widget.site?.destinations
+          .where((room) => room.id == selected.id)
+          .firstOrNull;
     }
   }
 
@@ -201,10 +203,14 @@ class _NavigationStatus extends StatelessWidget {
       return const SizedBox.shrink();
     }
     final status = switch ((aligned, position, heldAge, target)) {
-      (false, _, _, _) when site != null => selected == null ? 'Map alignment pending' : 'Room guidance unavailable',
+      (false, _, _, _) when site != null =>
+        selected == null
+            ? 'Map alignment pending'
+            : 'Room guidance unavailable',
       (_, _, _, null) when selected != null => 'Room guidance unavailable',
       (_, null, _, _) => 'Current position unavailable',
-      (_, _, final Duration age, _) => 'Last known position · ${age.inSeconds}s ago',
+      (_, _, final Duration age, _) =>
+        'Last known position · ${age.inSeconds}s ago',
       (_, final double live, _, final double target) =>
         '${(target - live).abs().toStringAsFixed(1)} m remaining',
       _ => 'Current position unavailable',

@@ -33,6 +33,7 @@ final class BleScanController extends ChangeNotifier {
         beacon.id: _BeaconSignal(
           RssiFilter(_filterSettings),
           LogDistanceRanging.fromCalibration(beacon.calibration),
+          provisional: beacon.calibration?.provisional ?? false,
         ),
     };
     _macAddresses = {
@@ -88,15 +89,18 @@ final class BleScanController extends ChangeNotifier {
     return beacon != null && beacon.ranging == null;
   }
 
-  bool get _hasActiveScan => _activeSession != null;
+  bool hasProvisionalCalibration(String id) =>
+      _signals[id]?.provisional ?? false;
 
   int get detectedBeaconCount {
-    if (!_hasActiveScan) return 0;
+    if (_activeSession == null) return 0;
     final now = nowMicros;
     return _signals.values.where((signal) {
       final raw = signal.raw;
-      return raw != null && raw.session == _activeSession &&
-          now - raw.timestampMicros < _filterSettings.freshnessWindow.inMicroseconds;
+      return raw != null &&
+          raw.session == _activeSession &&
+          now - raw.timestampMicros <
+              _filterSettings.freshnessWindow.inMicroseconds;
     }).length;
   }
 
@@ -213,10 +217,11 @@ final class BleScanController extends ChangeNotifier {
 }
 
 final class _BeaconSignal {
-  _BeaconSignal(this.filter, this.ranging);
+  _BeaconSignal(this.filter, this.ranging, {required this.provisional});
 
   final RssiFilter filter;
   final LogDistanceRanging? ranging;
+  final bool provisional;
   BleAdvertisement? raw;
   bool lastWasOutlier = false;
 }

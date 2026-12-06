@@ -245,8 +245,10 @@ final class _Anchor {
   double informationAt(double position) {
     final delta = position - along;
     final distanceSquared = delta * delta + offsetSquared;
-    if (distanceSquared < model.minimumModelDistance * model.minimumModelDistance ||
-        distanceSquared > model.maximumModelDistance * model.maximumModelDistance) {
+    if (distanceSquared <
+            model.minimumModelDistance * model.minimumModelDistance ||
+        distanceSquared >
+            model.maximumModelDistance * model.maximumModelDistance) {
       return 0;
     }
     final normalisedSlope = slopeScale * delta / (distanceSquared * noiseDb);

@@ -143,6 +143,7 @@ final class BeaconConfig {
   });
 
   final String id;
+
   /// Horizontal model projection and optional measured installation height.
   final ({double x, double y, double? z}) position;
   final LogDistanceCalibration? calibration;

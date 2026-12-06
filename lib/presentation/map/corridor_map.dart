@@ -53,7 +53,8 @@ class _CorridorMapState extends State<CorridorMap>
   bool _reduceMotion = false;
 
   Rect get _contentBounds => _floorPlan == null && widget.site.floorPlan == null
-      ? _projection.corridorBounds : _projection.imageBounds;
+      ? _projection.corridorBounds
+      : _projection.imageBounds;
 
   double? get _acceptedPosition => validPositionMeters(
     widget.site.corridor,
@@ -153,7 +154,9 @@ class _CorridorMapState extends State<CorridorMap>
   @override
   void didUpdateWidget(CorridorMap oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.site != oldWidget.site) _projection = FloorPlanProjection(widget.site);
+    if (widget.site != oldWidget.site) {
+      _projection = FloorPlanProjection(widget.site);
+    }
     if (oldWidget.reliablePositionMeters != widget.reliablePositionMeters) {
       oldWidget.reliablePositionMeters?.removeListener(_onAcceptedPosition);
       widget.reliablePositionMeters?.addListener(_onAcceptedPosition);
@@ -205,8 +208,13 @@ class _CorridorMapState extends State<CorridorMap>
       builder: (context, constraints) {
         final size = constraints.biggest;
         if (size.isEmpty) return const SizedBox.shrink();
-        final nextCamera = CorridorCamera(size, safeArea, widget.site.corridor.lengthMeters,
-          fitBounds: widget.site.floorPlan == null ? null : _projection.imageBounds,
+        final nextCamera = CorridorCamera(
+          size,
+          safeArea,
+          widget.site.corridor.lengthMeters,
+          fitBounds: widget.site.floorPlan == null
+              ? null
+              : _projection.imageBounds,
         );
         if (_camera == null) _pose.value = nextCamera.initialPose;
         if (_camera?.fitArea != nextCamera.fitArea) _camera = nextCamera;
@@ -217,11 +225,16 @@ class _CorridorMapState extends State<CorridorMap>
             GestureDetector(
               key: const Key('corridor-map-gestures'),
               behavior: HitTestBehavior.opaque,
-              onTapUp: widget.onMapPick == null || _floorPlan == null ? null : (details) {
-                final view = _pose.value;
-                final pick = _projection.pick(camera.pointUnder(details.localPosition, view), 12 / camera.scale(view));
-                if (pick != null) widget.onMapPick!(pick);
-              },
+              onTapUp: widget.onMapPick == null || _floorPlan == null
+                  ? null
+                  : (details) {
+                      final view = _pose.value;
+                      final pick = _projection.pick(
+                        camera.pointUnder(details.localPosition, view),
+                        12 / camera.scale(view),
+                      );
+                      if (pick != null) widget.onMapPick!(pick);
+                    },
               onScaleStart: (details) {
                 _gestureAnchor = camera.pointUnder(
                   details.localFocalPoint,
@@ -253,7 +266,10 @@ class _CorridorMapState extends State<CorridorMap>
                         ),
                       ),
                     ),
-                    if (_floorPlan != null && (widget.showGeometry || widget.showBeacons || widget.inspectedPoint != null))
+                    if (_floorPlan != null &&
+                        (widget.showGeometry ||
+                            widget.showBeacons ||
+                            widget.inspectedPoint != null))
                       RepaintBoundary(
                         child: CustomPaint(
                           key: const Key('map-configuration-layer'),
@@ -278,7 +294,9 @@ class _CorridorMapState extends State<CorridorMap>
                           position: _displayedPosition,
                           heldPositionAge: widget.heldPositionAge,
                           routeColor: colors.primary,
-                          available: widget.site.floorPlan == null || _floorPlan != null,
+                          available:
+                              widget.site.floorPlan == null ||
+                              _floorPlan != null,
                         ),
                       ),
                     ),
@@ -292,7 +310,9 @@ class _CorridorMapState extends State<CorridorMap>
                           selected: widget.destination,
                           colors: colors,
                           projection: _projection,
-                          available: widget.site.floorPlan == null || _floorPlan != null,
+                          available:
+                              widget.site.floorPlan == null ||
+                              _floorPlan != null,
                         ),
                       ),
                     ),
@@ -316,7 +336,9 @@ class _CorridorMapState extends State<CorridorMap>
                         vertical: 5,
                       ),
                       child: Text(
-                        widget.site.floorPlan == null ? 'Development preview' : 'Floor plan unavailable',
+                        widget.site.floorPlan == null
+                            ? 'Development preview'
+                            : 'Floor plan unavailable',
                         style: Theme.of(context).textTheme.labelMedium,
                       ),
                     ),
@@ -416,11 +438,7 @@ class _EntrancePainter extends CustomPainter {
     for (final destination in destinations) {
       final scene = _destinationScene(destination, projection);
       if (destination == selected || scene == null) continue;
-      canvas.drawCircle(
-        camera.screenPoint(scene, view),
-        3,
-        paint,
-      );
+      canvas.drawCircle(camera.screenPoint(scene, view), 3, paint);
     }
     final destination = selected;
     if (destination == null) return;
@@ -429,12 +447,17 @@ class _EntrancePainter extends CustomPainter {
     if (scene == null) {
       final outline = destination.outlineSvg;
       if (outline.isEmpty) return;
-      final path = Path()..addPolygon([
-        for (final svg in outline) camera.screenPoint(projection.sceneAtSvg(svg), view),
-      ], true);
+      final path = Path()
+        ..addPolygon([
+          for (final svg in outline)
+            camera.screenPoint(projection.sceneAtSvg(svg), view),
+        ], true);
       paint.color = colors.primary.withValues(alpha: 0.18);
       canvas.drawPath(path, paint);
-      paint..color = colors.primary..style = PaintingStyle.stroke..strokeWidth = 2.5;
+      paint
+        ..color = colors.primary
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5;
       canvas.drawPath(path, paint);
       return;
     }
@@ -523,15 +546,27 @@ class _PositionPainter extends CustomPainter {
       old.routeColor != routeColor;
 }
 
-Offset? _destinationScene(DestinationConfig destination, FloorPlanProjection projection) {
-  if (destination.entranceSvg case final entrance?) return projection.sceneAtSvg(entrance);
-  if (destination.distanceMeters case final distance?) return Offset(0, distance);
+Offset? _destinationScene(
+  DestinationConfig destination,
+  FloorPlanProjection projection,
+) {
+  if (destination.entranceSvg case final entrance?) {
+    return projection.sceneAtSvg(entrance);
+  }
+  if (destination.distanceMeters case final distance?) {
+    return Offset(0, distance);
+  }
   return null;
 }
 
 class _ConfigurationPainter extends CustomPainter {
-  _ConfigurationPainter({required this.camera, required this.pose, required this.projection,
-    required this.geometry, required this.beacons, required this.inspectedPoint,
+  _ConfigurationPainter({
+    required this.camera,
+    required this.pose,
+    required this.projection,
+    required this.geometry,
+    required this.beacons,
+    required this.inspectedPoint,
   }) : super(repaint: pose);
 
   final CorridorCamera camera;
@@ -545,31 +580,54 @@ class _ConfigurationPainter extends CustomPainter {
     final site = projection.site;
     final view = pose.value;
     final paint = Paint()..strokeWidth = 2;
-    Offset at(MapPixel point) => camera.screenPoint(projection.sceneAtSvg(point), view);
+    Offset at(MapPixel point) =>
+        camera.screenPoint(projection.sceneAtSvg(point), view);
     if (geometry) {
       if (site.hasCorridorAlignment) {
         paint.color = Colors.blueGrey;
-        canvas.drawLine(camera.corridorPoint(0, view), camera.corridorPoint(site.corridor.lengthMeters, view), paint);
+        canvas.drawLine(
+          camera.corridorPoint(0, view),
+          camera.corridorPoint(site.corridor.lengthMeters, view),
+          paint,
+        );
       }
       paint.color = Colors.deepOrange;
-      for (final opening in site.floorPlan?.openings.values ?? const <MapSegment>[]) {
+      for (final opening
+          in site.floorPlan?.openings.values ?? const <MapSegment>[]) {
         canvas.drawLine(at(opening.start), at(opening.end), paint);
       }
       paint.color = Colors.purple;
-      for (final point in [site.references.start, site.references.end, ...site.references.entrances.values].nonNulls) {
+      for (final point in [
+        site.references.start,
+        site.references.end,
+        ...site.references.entrances.values,
+      ].nonNulls) {
         canvas.drawCircle(at(point), 4, paint);
       }
     }
     if (beacons && site.hasCorridorAlignment) {
       for (final beacon in site.beacons.where((beacon) => beacon.enabled)) {
-        final svg = projection.svgAtSite((x: beacon.position.x, y: beacon.position.y));
-        if (svg == null || !site.map.contains((x: beacon.position.x, y: beacon.position.y))) continue;
+        final svg = projection.svgAtSite((
+          x: beacon.position.x,
+          y: beacon.position.y,
+        ));
+        if (svg == null ||
+            !site.map.contains((x: beacon.position.x, y: beacon.position.y))) {
+          continue;
+        }
         final point = at(svg);
         paint.color = Colors.deepPurple;
         canvas.drawCircle(point, 5, paint);
         final label = TextPainter(
-          text: TextSpan(text: '${beacon.id}${beacon.hasHorizontalCoordinates ? '' : ' ref.'}',
-            style: const TextStyle(color: Colors.deepPurple, fontSize: 11, fontWeight: FontWeight.bold)),
+          text: TextSpan(
+            text:
+                '${beacon.id}${beacon.hasHorizontalCoordinates ? '' : ' ref.'}',
+            style: const TextStyle(
+              color: Colors.deepPurple,
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
           textDirection: TextDirection.ltr,
         )..layout();
         label.paint(canvas, point + const Offset(7, -8));
@@ -579,13 +637,25 @@ class _ConfigurationPainter extends CustomPainter {
     if (inspectedPoint case final point?) {
       paint.color = Colors.deepPurple;
       final center = at(point);
-      canvas.drawLine(center - const Offset(7, 0), center + const Offset(7, 0), paint);
-      canvas.drawLine(center - const Offset(0, 7), center + const Offset(0, 7), paint);
+      canvas.drawLine(
+        center - const Offset(7, 0),
+        center + const Offset(7, 0),
+        paint,
+      );
+      canvas.drawLine(
+        center - const Offset(0, 7),
+        center + const Offset(0, 7),
+        paint,
+      );
     }
   }
 
   @override
-  bool shouldRepaint(_ConfigurationPainter old) => old.camera != camera || old.pose != pose ||
-      old.projection != projection || old.geometry != geometry || old.beacons != beacons ||
+  bool shouldRepaint(_ConfigurationPainter old) =>
+      old.camera != camera ||
+      old.pose != pose ||
+      old.projection != projection ||
+      old.geometry != geometry ||
+      old.beacons != beacons ||
       old.inspectedPoint != inspectedPoint;
 }

@@ -24,7 +24,10 @@ enum BleScanAction {
 /// The Android adapter matches addresses first, then exact advertised names.
 /// Values preserve the IDs supplied by site configuration.
 final class BleBeaconFilter {
-  BleBeaconFilter(Iterable<String> ids, {Map<String, String> macAddresses = const {}}) {
+  BleBeaconFilter(
+    Iterable<String> ids, {
+    Map<String, String> macAddresses = const {},
+  }) {
     final addresses = <String, String>{};
     final names = <String, String>{};
     for (final id in ids) {

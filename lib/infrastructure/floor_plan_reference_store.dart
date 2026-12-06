@@ -16,9 +16,17 @@ final class FloorPlanReferenceStore {
       final text = await _channel.invokeMethod<String>('read');
       if (text == null) return site;
       final stored = jsonDecode(text);
-      if (stored case {'siteId': final String id, 'siteVersion': final String version,
-          'alignment': final Object alignment} when id == site.siteId && version == site.siteVersion) {
-        return applyFloorPlanReferences(site, readFloorPlanReferences(site, alignment));
+      if (stored
+          case {
+            'siteId': final String id,
+            'siteVersion': final String version,
+            'alignment': final Object alignment,
+          }
+          when id == site.siteId && version == site.siteVersion) {
+        return applyFloorPlanReferences(
+          site,
+          readFloorPlanReferences(site, alignment),
+        );
       }
     } on FormatException {
       return site;
@@ -30,9 +38,12 @@ final class FloorPlanReferenceStore {
     return site;
   }
 
-  Future<void> save(SiteConfig site) => _channel.invokeMethod<void>('write', jsonEncode({
-    'siteId': site.siteId,
-    'siteVersion': site.siteVersion,
-    'alignment': encodeFloorPlanReferences(site.references),
-  }));
+  Future<void> save(SiteConfig site) => _channel.invokeMethod<void>(
+    'write',
+    jsonEncode({
+      'siteId': site.siteId,
+      'siteVersion': site.siteVersion,
+      'alignment': encodeFloorPlanReferences(site.references),
+    }),
+  );
 }

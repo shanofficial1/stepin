@@ -34,7 +34,7 @@ double syntheticRssi(
 }) {
   final dx = 4 + 0.6 * alongMeters - beacon.position.x;
   final dy = 3 + 0.8 * alongMeters - beacon.position.y;
-  final dz = phoneHeight - beacon.position.z;
+  final dz = phoneHeight - beacon.position.z!;
   final calibration = beacon.calibration!;
   // log10(sqrt(r²)) equals log10(r²)/2.
   return calibration.referenceRssiDbm -
