@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "path": { "lengthMeters": 19.2 },
+  "provisionalRoomOpenings": {
+    "area_u1x0xpae3k": "door_p46k0c1qag",
+    "area_e9yikd6zc9": "door_f1syu9ipka",
+    "area_cqfwrlufe2": "door_csrncx3766",
+    "area_74wp1jhm2x": "door_zeefllttfu",
+    "area_p650lbqg39": "door_3bj2ed994a",
+    "area_fdie1ku0vb": "door_pz2ip0vl8e"
+  },
+  "beacons": [
+    {
+      "id": "B1",
+      "name": "Beacon 1",
+      "macAddress": "30:76:F5:60:21:9A",
+      "positionMeters": 0.0,
+      "enabled": true,
+      "calibration": {
+        "status": "provisional",
+        "rssiAt1Meter": -59.0,
+        "pathLossExponent": 2.1,
+        "rSquared": 0.96,
+        "rmse": 3.2
+      }
+    },
+    {
+      "id": "B2",
+      "name": "Beacon 2",
+      "macAddress": "8C:94:DF:61:40:92",
+      "positionMeters": 9.6,
+      "enabled": true,
+      "calibration": {
+        "status": "provisional",
+        "rssiAt1Meter": -62.0,
+        "pathLossExponent": 2.4,
+        "rSquared": 0.93,
+        "rmse": 4.1
+      }
+    },
+    {
+      "id": "B3",
+      "name": "Beacon 3",
+      "macAddress": "68:09:47:77:10:DE",
+      "positionMeters": 19.2,
+      "enabled": true,
+      "calibration": {
+        "status": "provisional",
+        "rssiAt1Meter": -57.0,
+        "pathLossExponent": 1.9,
+        "rSquared": 0.97,
+        "rmse": 2.8
+      }
+    }
+  ]
+}

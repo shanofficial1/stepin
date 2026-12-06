@@ -1,0 +1,104 @@
+package com.way.indoornav.way
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.Executors
+
+internal class MotionTrialFiles(private val activity: Activity, messenger: BinaryMessenger) {
+    private val channel = MethodChannel(messenger, "com.way.indoornav.way/motion/files")
+    private val directory = File(activity.noBackupFilesDir, "motion_trials")
+    private val pdrDirectory = File(activity.noBackupFilesDir, "pdr_trials")
+    private val fusionDirectory = File(activity.noBackupFilesDir, "fusion_trials")
+    private val worker = Executors.newSingleThreadExecutor()
+    private var export: Export? = null
+
+    init {
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "directory" -> result.success(directory.absolutePath)
+                "pdrDirectory" -> result.success(pdrDirectory.absolutePath)
+                "fusionDirectory" -> result.success(fusionDirectory.absolutePath)
+                "export", "exportPdr", "exportFusion" -> {
+                    val (source, pattern) = when (call.method) {
+                        "exportPdr" -> pdrDirectory to PDR_FILE_NAME
+                        "exportFusion" -> fusionDirectory to FUSION_FILE_NAME
+                        else -> directory to FILE_NAME
+                    }
+                    val csv = call.method != "export"
+                    val name = call.arguments as? String
+                    if (name == null || !pattern.matches(name)) {
+                        result.error("invalidTrial", "Invalid motion trial name", null)
+                    } else if (export != null) {
+                        result.error("exportPending", "A motion trial export is already in progress", null)
+                    } else {
+                        export = Export(File(source, name), result)
+                        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = if (csv) "text/csv" else "application/x-ndjson"
+                            putExtra(Intent.EXTRA_TITLE, name)
+                        }
+                        try {
+                            activity.startActivityForResult(intent, REQUEST_EXPORT)
+                        } catch (error: ActivityNotFoundException) {
+                            export = null
+                            result.error("pickerUnavailable", "Android's file picker is unavailable", null)
+                        }
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    fun onActivityResult(request: Int, code: Int, uri: Uri?) {
+        val current = export ?: return
+        if (request != REQUEST_EXPORT || current.copying) return
+        if (code != Activity.RESULT_OK || uri == null) {
+            export = null
+            current.result.success(false)
+            return
+        }
+        current.copying = true
+        val resolver = activity.applicationContext.contentResolver
+        worker.execute {
+            val saved = try {
+                val output = resolver.openOutputStream(uri, "wt") ?: throw IOException("Missing output")
+                output.use { destination -> current.file.inputStream().use { it.copyTo(destination) } }
+                true
+            } catch (error: IOException) {
+                false
+            } catch (error: SecurityException) {
+                false
+            }
+            activity.runOnUiThread {
+                if (export === current) {
+                    export = null
+                    if (saved) current.result.success(true)
+                    else current.result.error("exportFailed", "Motion trial could not be exported", null)
+                }
+            }
+        }
+    }
+
+    fun dispose() {
+        channel.setMethodCallHandler(null)
+        export?.result?.success(false)
+        export = null
+        worker.shutdown()
+    }
+
+    private class Export(val file: File, val result: MethodChannel.Result, var copying: Boolean = false)
+
+    private companion object {
+        const val REQUEST_EXPORT = 5705
+        val FILE_NAME = Regex("motion-\\d{16,20}-[0-9a-f]{8}\\.jsonl")
+        val PDR_FILE_NAME = Regex("pdr-\\d{16,20}-[0-9a-f]{8}\\.csv")
+        val FUSION_FILE_NAME = Regex("fusion-\\d{16,20}-[0-9a-f]{8}\\.csv")
+    }
+}

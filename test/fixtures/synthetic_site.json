@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "siteId": "synthetic-test-site",
+  "siteVersion": "fixture-1",
+  "siteName": "Synthetic Test Building",
+  "units": "meters",
+  "corridor": {
+    "id": "synthetic-corridor",
+    "startMeters": {"x": 1, "y": 2},
+    "endMeters": {"x": 7, "y": 10}
+  },
+  "map": {
+    "asset": "assets/maps/synthetic-test-floor.png",
+    "widthPixels": 256,
+    "heightPixels": 256,
+    "originPixels": {"x": 20, "y": 200},
+    "pixelsPerMeter": 10,
+    "rotationRadians": 0
+  },
+  "destinations": [
+    {"id": "synthetic-entry", "name": "Test Entry", "distanceMeters": 0},
+    {"id": "synthetic-end", "name": "Test End", "distanceMeters": 10}
+  ],
+  "beacons": [
+    {
+      "id": "synthetic-beacon-a",
+      "positionMeters": {"x": -1, "y": 3, "z": 2},
+      "calibration": {
+        "model": "logDistance",
+        "version": "synthetic-model-a",
+        "phoneModel": "Synthetic receiver",
+        "validationReference": "synthetic-unit-test-only",
+        "referenceRssiDbm": -60,
+        "pathLossExponent": 2,
+        "minDistanceMeters": 1,
+        "maxDistanceMeters": 12,
+        "rssiNoiseDb": 3
+      }
+    },
+    {
+      "id": "synthetic-beacon-b",
+      "positionMeters": {"x": 8, "y": 11, "z": 3},
+      "calibration": {
+        "model": "logDistance",
+        "version": "synthetic-model-b",
+        "phoneModel": "Synthetic receiver",
+        "validationReference": "synthetic-unit-test-only",
+        "referenceRssiDbm": -50,
+        "pathLossExponent": 1.5,
+        "minDistanceMeters": 0.5,
+        "maxDistanceMeters": 10,
+        "rssiNoiseDb": 0
+      }
+    }
+  ],
+  "phoneHeight": {"meanMeters": 1.25, "standardDeviationMeters": 0.25}
+}

@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "siteId": "synthetic-localization-site",
+  "siteVersion": "fixture-1",
+  "siteName": "Synthetic Corridor Localization Fixture",
+  "units": "meters",
+  "corridor": {
+    "id": "synthetic-diagonal-corridor",
+    "startMeters": {"x": 4, "y": 3},
+    "endMeters": {"x": 16, "y": 19}
+  },
+  "map": {
+    "asset": "assets/maps/map.svg",
+    "widthPixels": 400,
+    "heightPixels": 260,
+    "originPixels": {"x": 20, "y": 250},
+    "pixelsPerMeter": 8,
+    "rotationRadians": 0
+  },
+  "destinations": [
+    {"id": "entry", "name": "Test Entry", "distanceMeters": 0},
+    {"id": "middle", "name": "Test Midpoint", "distanceMeters": 10},
+    {"id": "exit", "name": "Test Exit", "distanceMeters": 20}
+  ],
+  "beacons": [
+    {
+      "id": "synthetic-start",
+      "positionMeters": {"x": 4.8, "y": 2.4, "z": 2.4},
+      "calibration": {
+        "model": "logDistance", "version": "fixture-1",
+        "phoneModel": "Synthetic receiver", "validationReference": "synthetic-tests-only",
+        "referenceRssiDbm": -60, "pathLossExponent": 2,
+        "minDistanceMeters": 0.5, "maxDistanceMeters": 23, "rssiNoiseDb": 2
+      }
+    },
+    {
+      "id": "synthetic-end",
+      "positionMeters": {"x": 15.2, "y": 19.6, "z": 1.9},
+      "calibration": {
+        "model": "logDistance", "version": "fixture-1",
+        "phoneModel": "Synthetic receiver", "validationReference": "synthetic-tests-only",
+        "referenceRssiDbm": -58, "pathLossExponent": 2.2,
+        "minDistanceMeters": 0.5, "maxDistanceMeters": 23, "rssiNoiseDb": 2
+      }
+    },
+    {
+      "id": "synthetic-wall",
+      "positionMeters": {"x": 11.6, "y": 9.8, "z": 3.25},
+      "calibration": {
+        "model": "logDistance", "version": "fixture-1",
+        "phoneModel": "Synthetic receiver", "validationReference": "synthetic-tests-only",
+        "referenceRssiDbm": -57, "pathLossExponent": 2,
+        "minDistanceMeters": 0.5, "maxDistanceMeters": 23, "rssiNoiseDb": 2
+      }
+    },
+    {
+      "id": "synthetic-inner",
+      "positionMeters": {"x": 7.4, "y": 9.2, "z": 1.45},
+      "calibration": {
+        "model": "logDistance", "version": "fixture-1",
+        "phoneModel": "Synthetic receiver", "validationReference": "synthetic-tests-only",
+        "referenceRssiDbm": -62, "pathLossExponent": 2.1,
+        "minDistanceMeters": 0.5, "maxDistanceMeters": 23, "rssiNoiseDb": 2
+      }
+    }
+  ],
+  "phoneHeight": {"meanMeters": 1.25, "standardDeviationMeters": 0.25}
+}

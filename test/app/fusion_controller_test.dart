@@ -1,0 +1,141 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:way/app/ble_scan_controller.dart';
+import 'package:way/app/corridor_position_controller.dart';
+import 'package:way/app/fusion_controller.dart';
+import 'package:way/engine/fusion/ble_reliability.dart';
+import 'package:way/engine/fusion/sensor_fusion_service.dart';
+import 'package:way/engine/localization/corridor_localizer.dart';
+import 'package:way/engine/motion/motion_processor.dart';
+import 'package:way/infrastructure/ble/ble_scanner.dart';
+import 'package:way/infrastructure/motion/motion_source.dart';
+
+import '../fixtures/corridor_localization_replay.dart';
+import '../fixtures/pdr_motion_replay.dart';
+import '../fixtures/step_detection_replay.dart';
+
+void main() {
+  testWidgets(
+    'production receives validated IMU steps and resets its epoch after inactivity',
+    (tester) async {
+      final site = await tester.runAsync(loadSyntheticCorridor);
+      final scanner = _Scanner();
+      final ble = BleScanController(beacons: site!.beacons, scanner: scanner);
+      final localizer = CorridorLocalizer(site);
+      final radio = CorridorPositionController(ble, localizer: localizer);
+      final imu = StreamController<MotionEvent>(sync: true);
+      final controller = FusionController(
+        path: site.corridor,
+        radio: radio,
+        scanner: ble,
+        reliability: BleReliabilityEstimator(site, localizer),
+        motionEvents: imu.stream,
+      );
+      addTearDown(() async {
+        controller.dispose();
+        radio.dispose();
+        ble.dispose();
+        await imu.close();
+        await scanner.stream.close();
+      });
+
+      const first = 1000000000;
+      imu.add(_active(1, first));
+      scanner.stream.add(
+        const BleScanState(
+          BleScanStatus.scanning,
+          first ~/ 1000,
+          session: 1,
+          startMicros: first ~/ 1000,
+        ),
+      );
+      for (final beacon in site.beacons) {
+        scanner.stream.add(
+          BleAdvertisement(
+            beaconId: beacon.id,
+            rssiDbm: syntheticRssi(beacon, 6).round(),
+            timestampMicros: first ~/ 1000 + 100,
+            session: 1,
+          ),
+        );
+      }
+      await tester.pump(const Duration(milliseconds: 110));
+      final initial = controller.displayedMetres.value;
+      expect(initial, isNotNull);
+
+      final walk = walking('isolated', [600]);
+      for (final frame in walk.frames) {
+        imu.add(
+          MotionBatch(
+            first + frame.time,
+            1,
+            rawMotion(frame, offsetNanos: first, tilt: 0.7),
+          ),
+        );
+      }
+      expect(controller.pdr.acceptedSteps, 1);
+      expect(controller.service.alternatives, hasLength(3));
+      expect(controller.displayedMetres.value, initial);
+      expect(controller.heldAge.value, isNotNull);
+
+      const second = 4000000000;
+      scanner.stream.add(
+        const BleScanState(BleScanStatus.inactive, second ~/ 1000 - 100),
+      );
+      imu.add(const MotionState(second - 100000, sensors: {}, device: {}));
+      expect(controller.active, isFalse);
+      expect(controller.service.decision, FusionDecision.paused);
+
+      // Android is free to deliver the IMU resume before the new BLE scan.
+      imu.add(_active(2, second));
+      scanner.stream.add(
+        const BleScanState(
+          BleScanStatus.scanning,
+          second ~/ 1000,
+          session: 2,
+          startMicros: second ~/ 1000,
+        ),
+      );
+      expect(controller.service.positionMetres, isNull);
+      expect(controller.pdr.acceptedSteps, 0);
+      imu.add(const MotionBatch(second + 1000000, 1, []));
+      for (final beacon in site.beacons) {
+        scanner.stream.add(
+          BleAdvertisement(
+            beaconId: beacon.id,
+            rssiDbm: syntheticRssi(beacon, 10).round(),
+            timestampMicros: second ~/ 1000 + 100,
+            session: 2,
+          ),
+        );
+      }
+      await tester.pump(const Duration(milliseconds: 110));
+      expect(controller.displayedMetres.value, closeTo(10, 0.5));
+      expect(controller.heldAge.value, isNull);
+      scanner.stream.add(const BleScanState(BleScanStatus.inactive, 5000000));
+      await tester.pump();
+    },
+  );
+}
+
+MotionState _active(int session, int nanos) => MotionState(
+  nanos,
+  session: session,
+  startNanos: nanos,
+  sensors: {
+    for (final sensor in MotionSensor.values)
+      sensor: SensorAvailability.streaming,
+  },
+  device: const {},
+);
+
+class _Scanner implements BleScanner {
+  final stream = StreamController<BleScanEvent>.broadcast(sync: true);
+
+  @override
+  Stream<BleScanEvent> events(BleBeaconFilter filter) => stream.stream;
+
+  @override
+  Future<void> perform(BleScanAction action) async {}
+}
