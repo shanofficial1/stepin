@@ -1,4 +1,13 @@
 # Architecture and DFD
+
+## Map alignment and live diagnostics integration
+
+- Building startup derives an optional candidate from the overlap of a unique pair of long narrow source walls. The [Map Coordinate Inspector](../lib/presentation/developer/map_coordinate_inspector.dart) shows the original SVG, lets the user stage B1/B3 from taps or a geometric preview, and saves only on confirmation. A configurable deployment still supplies the tracking length and individual beacon fits. Confirmed visual alignment maps 19.2 m to the chosen span by interpolation and shows a discrepancy when applicable. The SVG retains one uniform camera scale and rotation.
+- The floor-plan parser reconstructs openings from wall offsets and checks source leaf jambs and adjacent room polygons. Door suggestions stay provisional. Imported or user-confirmed entrances project onto the corridor and undergo wall checks. A confirmed corridor-access-only point has a destination distance and no door side or threshold marker. Geometry is keyed to the deployed site/version for local storage.
+- `StepMotionSession` aligns raw acceleration to a causal unit quaternion, optionally propagated using up to 40 ms of gyro evidence, and passes world-frame linear acceleration to the adaptive candidate engine. That engine updates constant-space motion features. Accepted decisions carry monotonic onset, peak and decision timestamps to the same production PDR and fusion controllers. Rejected decisions can be recorded without affecting PDR.
+- **System Test** observes the real controllers. Start/Stop attach/detach a bounded observer for BLE packets, IMU, candidate decisions, PDR, fusion and the map. Both native streams share the Android monotonic clock. Reset diagnostic counters adjusts display offsets. The optional preview uses existing map rendering. Separate Motion/Step/PDR trials share native input but have independent diagnostic state for controlled testing or replay.
+
+See [the detailed source inventory and diagrams](CHATGPT_REVIEW_REPORT.md#c-implemented-algorithm-inventory).
 ## Design
 Single corridor = scalar coordinate s in [0,L]. Map position p(s)=p0+s*u, with u a normalized path vector. Maintain signed displacement, confidence, and map coordinates independently from pixels. Use an interface for future graph segments; do not implement unnecessary multi-floor/general SLAM.
 
@@ -89,9 +98,62 @@ A single lifecycle coordinator idempotently starts/stops adapters and increments
 ## Configuration validation
 Unique IDs, finite coordinates, positive path length and model parameters, known units, valid bounds, nonnegative noise, correct map transform and destination access. Do not silently clamp impossible calibration inputs into fake certainty. Legacy snapshots with incompatible config version invalidated or explicitly migrated. Keep example fixtures out of runtime builds or clearly mark demo mode.
 
-### Site configuration v1
+### Measured map and deployment configuration
 
-The Android app reads one JSON object from `assets/config/site.json` during startup when that key appears in the Flutter asset bundle. Declare that file and its floor plan under `flutter.assets` in `pubspec.yaml` once measured site data is available. The loader reports a missing configuration separately from a configuration that fails to load or validate. Its default mode checks the map key in the manifest. The map home loads valid site geometry in preview mode when the SVG is unavailable. The renderer decodes a bundled SVG once, checks its aspect ratio against the declared image extent, and uses one scale factor and a rotation to align it to the vertical corridor.
+At startup, `bundled_site_config.dart` reads `assets/maps/map.json` and `assets/config/beacon_config.json` and verifies the root viewBox and aspect ratio of `assets/maps/map.svg`. `floor_plan_export.dart` converts the Roomino export to the existing `SiteConfig` and `StraightCorridor`. The SVG draws the authored floor plan, including room labels and door leaves. The original assets are read-only. The app contains the vector within the fitted viewport using one uniform scale. Corrupt JSON or inconsistent SVG dimensions surface a configuration error. With the SVG absent or undecodable, the measured site retains the room list and shows **Floor plan unavailable**.
+
+`rooms[].polygonMm`, `wallPolygonsMm` and `doorLeafPolygonsMm` are already in SVG millimetres. `sourceWalls[].a/b` and `sourceOpenings[].offset` are original Roomino data. For Roomino coordinate `R`, the matching SVG coordinate is `V = R - O`, with `O = (-6500, 102700)` mm. The viewBox is `(0, 0, 15300, 24700)` mm, with positive y down. Each exported opening refers to a source wall. Its threshold centre is `A + unit(B-A) × offset - O`. Its jambs use `offset ± width/2`. The inspector hit-tests these segments and the source wall segments. Geometry stays in SVG coordinates until the view transform. Room polygons drive selection highlights. Door suggestions stay provisional until confirmed.
+
+The engine uses a 19.2 m local corridor with positive x toward B3 and positive y left of a traveller heading from B1 to B3. Let `V0` and `V1` be the two confirmed SVG references, `U = unit(V1 - V0)`, and `N = (U.y, -U.x)`. A metre coordinate `(x, y)` maps to `V = V0 + x(V1 - V0)/19.2 + 1000 × yN`. Subtract the viewBox minimum to obtain the origin-normalized picture coordinates. The scene retains the SVG's uniform scale and rotates the same `U` onto screen down. The camera maps scene coordinate `q` to `screen = fitCentre + (q - cameraCentre) × fitScale × zoom`. Its inverse supports coordinate inspection after pan and zoom. The full plan uses `fitScale = min(fitWidth/sceneWidth, fitHeight/sceneHeight)`. When alignment is pending, the scene uses the original SVG orientation.
+
+Reference points must lie in the viewBox and the segment must avoid the interior of measured walls. Survey-mode alignment retains a 1 mm agreement check. The explicit visual placement mode permits a top-to-bottom span within 10% of the model and reports the measured discrepancy. For entrance `D`, target distance is `19.2 × dot(D - V0, U) / length(V1 - V0)` when the projection lies on the corridor and the path to the reference is wall-clear. The route follows the centreline to that distance. The marker highlights the actual threshold when it is known. Endpoint target distances are exactly 0 and 19.2 m. This export has no navigation graph or surveyed walkable polygons. Routing stays within one `PathSegment`.
+
+The inspector stores confirmed references in an atomic Android file under app-private, non-backed-up storage. A saved record is keyed to site ID and deployment revision. Editing it rebuilds the map transform only. The antenna models, relative path, BLE/IMU subscriptions and filter state have independent lifetimes. Copy the inspector's alignment JSON into `path.alignment` in the beacon configuration for a bundled revision. `coordinateSpace` supports `svgMillimeters` and `roominoMillimeters`. The `startMm` and `endMm` fields are `[x,y]`. Increment `version` when map coordinates, deployment or calibration change, and copy forward confirmed references as appropriate.
+
+#### Phase 9 destination guidance
+
+`DestinationService` caches the room catalogue by ID and indexes the measured names and configured aliases for case-insensitive partial search. Optional root `destinationMetadata` entries are keyed by the map's room ID and support `aliases` (an array of strings) and `enabled` (a boolean). The catalogue distinguishes alignment pending, entrance unverified, inaccessible access, disabled, and available. A room can remain searchable in every state. The selected room's measured polygon and verified threshold guide rendering.
+
+Under `path.alignment`, `roomEntrances` maps room IDs to a confirmed point `[x,y]`, a confirmed source opening ID, or a list of confirmed entrance objects. An object supplies `doorId` to use the surveyed opening centre or `pointMm` for an explicit threshold. Both may be supplied to associate a measured threshold with its source door. Set `transverseVerified: true` only for an independently surveyed, usable connection from the projected access point to the threshold. Each projection must be on the aligned segment and clear measured walls. The inspector saves its primary confirmation while retaining any additional configured entrances. `provisionalRoomOpenings` supplies suggestions and has no routing authority.
+
+`RouteCalculationService` returns a site-metre polyline, longitudinal distance, optional transverse distance and direction. The straight-corridor strategy computes `abs(destinationMetres - acceptedMetres)` and derives direction from the sign of that difference. A surveyed transverse segment adds its own metre length and polyline leg. The first reliable fix selects the closest usable entrance by walking distance. That entrance stays selected for the session. A future graph strategy can return a polyline through this boundary. The map camera applies the same transform to marker, beacons, entrances and route.
+
+`NavigationService` reads accepted fused position, held state, confidence, uncertainty, validated walking state and monotonic timestamps from `FusionController`. A held fix or confidence below 0.35 or uncertainty above 1.8 m pauses guidance. The destination and last reliable fix remain available. Walking during short BLE outages can continue on qualifying fused estimates. Arrival uses a configurable 0.5 m corridor radius, confidence of at least 0.58, uncertainty of at most 0.65 m, and three distinct, trusted radio rounds spanning at least 1.2 s in proximity. The arrival state stays latched until the session changes and denotes reaching the corridor access point. These defaults require field validation.
+
+Away and side guidance use accepted displacement with validated walking evidence. Two meaningful same-direction movements must span at least 0.8 m and 0.5 s. An away warning also requires that distance to the access point has consistently increased on the same side of it. Left and right apply only near the access with a confirmed lateral threshold and recent observed travel direction. The service retires motion evidence on a reanchor, insufficient confidence, or a motion gap. Guidance sends no inputs to fusion.
+
+`NavigationController` publishes independent route, destination-access and guidance updates. Route geometry is reused for accepted shifts under 0.05 m while direction is unchanged. Distance and arrival use each accepted update. The guidance panel publishes distance in decimetres. Separate repaint boundaries contain the cached SVG, route, room and entrance, and animated user marker. Route geometry starts at the accepted fix, while the user glyph interpolates independently. Styling and motion are configurable in `MapViewportSettings`. Guidance thresholds are in `NavigationSettings`. The optional **Navigation Debug** overlay uses the same camera and displays the latest route calculation time. Navigation sessions are in-memory and acquisition stays foreground-only.
+
+#### Beacon deployment
+
+| ID | MAC address | Longitudinal m | Demo A dBm | Demo n | Demo R² | Demo RMSE dB |
+|---|---|---:|---:|---:|---:|---:|
+| B1 | `30:76:F5:60:21:9A` | 0.0 | -59.0 | 2.1 | 0.96 | 3.2 |
+| B2 | `8C:94:DF:61:40:92` | 9.6 | -62.0 | 2.4 | 0.93 | 4.1 |
+| B3 | `68:09:47:77:10:DE` | 19.2 | -57.0 | 1.9 | 0.97 | 2.8 |
+
+To add an anchor, append a record with a unique `id` and `macAddress`, `name`, `enabled`, position and its own calibration. Remove a record or set `enabled` to `false` to exclude it from scanning and estimation. A scalar `positionMeters` is a longitudinal reference. Supply `lateralOffsetMeters` when measured, or use `positionMeters: {"x": ..., "y": ...}` for a fixed point in the local metre frame. Supply `installationHeightMeters` above the floor. An optional root `phoneHeight` accepts the receiver `meanMeters` and `standardDeviationMeters`. Unknown lateral and height components are omitted from range geometry. Current anchors use the provisional 1D model `D = |s - sBeacon|`. When measurements are available, the same estimators use `D = sqrt(dx² + dy² + dz²)`. The existing fallback phone height applies only when a beacon has a measured height and the phone height is missing.
+
+Demo `calibration.status` is `provisional`, with `rssiAt1Meter`, `pathLossExponent`, `rSquared` and `rmse`. The existing inverse model uses `d = 10^((A - RSSI)/(10n))`. For provisional forward predictions, scores below 1 m use the reference boundary and omit that anchor from the in-range contributor set. The demo has no measured upper distance bound, and the distance diagnostic marks all demo coverage as unverified. After separate calibration, replace that beacon's object with `status: "validated"` and the log-distance fields in the schema below. Use the measured interval, receiver metadata and held-out residual spread. An absent or invalid fit leaves RSSI diagnostics available. Phone-specific biases and model transfer require field validation. Calibration fitting stays in the external workflow.
+
+#### Legacy positioning settings
+
+| Previous settings | Current behavior |
+|---|---|
+| `smoothingEnabled`, `filterMode: adaptive`, `rssiFilterEnabled` | Preserve adaptive filtering and fusion by default. |
+| `rssiMedianWindow: 5`, `rssiOutlierRecoverCount: 3` | Retain the five-reading robust window and three coherent RSSI samples for recovery. |
+| `rssiAlphaStationary: 0.25`, `rssiAlphaMoving: 0.55`, `rssiOutlierDb: 12` | Use timestamp-aware EMA with a 500 ms base time constant and an adaptive Hampel limit. |
+| `distanceAlpha: 0.5`, `distanceOutlierMeters: 4`, `maxUsableDistance: 25` | Use filtered RSSI, per-beacon physical fit intervals when verified, and the robust RSSI-domain fit. |
+| `stationaryAlpha: 0.12`, `normalAlpha: 0.4`, `fastAlpha: 0.65` | Use the adaptive Kalman gain and evidence-based stationary hold. |
+| `maxWalkingSpeed: 2.0`, `movementThresholdMeters: 0.5`, `movementSamples: 3` | Use validated step cycles and adaptive signed displacement, including isolated steps when direction is observable. |
+| `innovationThresholdMeters: 2.5`, `outlierRecoverCount: 3` | Use normalized innovation with NIS 3.84 and retain three consistent independent radio rounds for recovery. |
+| `stationaryDeadbandMeters: 0.12` | Preserve the fusion default of 0.38 m for stationary corrections. |
+| `beaconStaleMs: 1500`, `beaconLostMs: 4000`, `updateIntervalMs: 100` | Keep distinct 5 s RSSI and 2.2 s adaptive radio evidence windows. Keep 100 ms coalescing. Packet arrival is opportunistic. |
+| `animationEnabled`, `animationDurationMs: 250` | Use the existing 180 ms interruptible visual tween, 3 m idle reanchor threshold and platform reduced-motion preference. |
+
+### Legacy site configuration v1
+
+The previous combined `assets/map/map.json` loader remains supported for existing callers and fixtures. The bundled measured deployment uses the two JSON files above. This schema also specifies the validated calibration metadata accepted by the beacon deployment loader.
 
 | Field | Required values |
 |---|---|

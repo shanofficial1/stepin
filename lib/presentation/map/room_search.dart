@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 
-import '../../config/site_config.dart';
+import '../../engine/navigation/destination_service.dart';
 
 class RoomSearch extends StatefulWidget {
-  const RoomSearch({required this.destinations, this.selected, super.key});
+  const RoomSearch({required this.destinations, this.selectedId, super.key});
 
-  final List<DestinationConfig> destinations;
-  final DestinationConfig? selected;
+  final DestinationService destinations;
+  final String? selectedId;
 
   @override
   State<RoomSearch> createState() => _RoomSearchState();
@@ -17,12 +17,8 @@ class _RoomSearchState extends State<RoomSearch> {
 
   @override
   Widget build(BuildContext context) {
-    final all = widget.destinations;
-    final matches = _query.isEmpty
-        ? all
-        : all
-              .where((room) => room.name.toLowerCase().contains(_query))
-              .toList();
+    final all = widget.destinations.all;
+    final matches = widget.destinations.search(_query).toList();
     return Scaffold(
       appBar: AppBar(title: const Text('Rooms')),
       body: SafeArea(
@@ -41,7 +37,7 @@ class _RoomSearchState extends State<RoomSearch> {
                   border: OutlineInputBorder(),
                 ),
                 onChanged: (value) => setState(() {
-                  _query = value.trim().toLowerCase();
+                  _query = value;
                 }),
               ),
             ),
@@ -60,14 +56,32 @@ class _RoomSearchState extends State<RoomSearch> {
                       itemCount: matches.length,
                       itemBuilder: (context, index) {
                         final room = matches[index];
+                        final selected = room.config.id == widget.selectedId;
                         return ListTile(
                           leading: const Icon(Icons.meeting_room_outlined),
-                          title: Text(room.name),
-                          selected: room == widget.selected,
-                          trailing: room == widget.selected
-                              ? const Icon(Icons.check)
-                              : null,
-                          onTap: () => Navigator.pop(context, room),
+                          title: Text(room.config.name),
+                          subtitle: switch (room.availability) {
+                            DestinationAvailability.available => null,
+                            DestinationAvailability.alignmentPending
+                                when room.config.provisionalDoorId != null &&
+                                    room.config.entrances.isEmpty =>
+                              const Text(
+                                'Provisional entrance · guidance unavailable',
+                              ),
+                            DestinationAvailability.alignmentPending =>
+                              const Text('Map alignment pending'),
+                            DestinationAvailability.entranceUnverified =>
+                              const Text('Entrance unverified'),
+                            DestinationAvailability.inaccessible => const Text(
+                              'Corridor access unavailable',
+                            ),
+                            DestinationAvailability.disabled => const Text(
+                              'Destination unavailable',
+                            ),
+                          },
+                          selected: selected,
+                          trailing: selected ? const Icon(Icons.check) : null,
+                          onTap: () => Navigator.pop(context, room.config.id),
                         );
                       },
                     ),

@@ -84,11 +84,7 @@ final class CorridorCamera {
 }
 
 double? validPositionMeters(PathSegment corridor, double? distance) {
-  if (distance == null ||
-      !distance.isFinite ||
-      distance < 0 ||
-      distance > corridor.lengthMeters) {
-    return null;
-  }
-  return distance;
+  return distance != null && validPathDistance(corridor, distance)
+      ? distance
+      : null;
 }

@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../config/site_config.dart';
+import '../../engine/navigation/destination_service.dart';
+import '../../engine/navigation/route_calculation_service.dart';
 import 'corridor_camera.dart';
 import 'floor_plan_projection.dart';
 import 'map_viewport_settings.dart';
@@ -11,6 +13,8 @@ class CorridorMap extends StatefulWidget {
   const CorridorMap({
     required this.site,
     required this.destination,
+    this.destinationAccess,
+    this.route,
     this.reliablePositionMeters,
     this.heldPositionAge,
     this.showGeometry = false,
@@ -22,6 +26,8 @@ class CorridorMap extends StatefulWidget {
 
   final SiteConfig site;
   final DestinationConfig? destination;
+  final ValueListenable<DestinationAccess?>? destinationAccess;
+  final ValueListenable<NavigationRoute?>? route;
 
   /// The last accepted fix. A non-null age marks it as held.
   final ValueListenable<double?>? reliablePositionMeters;
@@ -105,6 +111,7 @@ class _CorridorMapState extends State<CorridorMap>
   void _onHeldPosition() {
     if (widget.heldPositionAge?.value != null) {
       _markerMotion.stop();
+      _displayedPosition.value = _acceptedPosition;
     } else {
       _onAcceptedPosition();
     }
@@ -204,6 +211,7 @@ class _CorridorMapState extends State<CorridorMap>
   Widget build(BuildContext context) {
     final safeArea = MediaQuery.paddingOf(context);
     final colors = Theme.of(context).colorScheme;
+    final mapAvailable = widget.site.floorPlan == null || _floorPlan != null;
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = constraints.biggest;
@@ -285,18 +293,26 @@ class _CorridorMapState extends State<CorridorMap>
                       ),
                     RepaintBoundary(
                       child: CustomPaint(
-                        key: const Key('position-and-route-layer'),
+                        key: const Key('navigation-route-layer'),
+                        painter: _RoutePainter(
+                          camera: camera,
+                          pose: _pose,
+                          projection: _projection,
+                          route: widget.route,
+                          available: mapAvailable,
+                        ),
+                      ),
+                    ),
+                    RepaintBoundary(
+                      child: CustomPaint(
+                        key: const Key('user-position-layer'),
                         painter: _PositionPainter(
                           camera: camera,
                           pose: _pose,
-                          site: widget.site,
-                          destination: widget.destination,
+                          projection: _projection,
                           position: _displayedPosition,
                           heldPositionAge: widget.heldPositionAge,
-                          routeColor: colors.primary,
-                          available:
-                              widget.site.floorPlan == null ||
-                              _floorPlan != null,
+                          available: mapAvailable,
                         ),
                       ),
                     ),
@@ -308,11 +324,10 @@ class _CorridorMapState extends State<CorridorMap>
                           pose: _pose,
                           destinations: widget.site.destinations,
                           selected: widget.destination,
+                          selectedAccess: widget.destinationAccess,
                           colors: colors,
                           projection: _projection,
-                          available:
-                              widget.site.floorPlan == null ||
-                              _floorPlan != null,
+                          available: mapAvailable,
                         ),
                       ),
                     ),
@@ -417,15 +432,17 @@ class _EntrancePainter extends CustomPainter {
     required this.pose,
     required this.destinations,
     required this.selected,
+    required this.selectedAccess,
     required this.colors,
     required this.projection,
     required this.available,
-  }) : super(repaint: pose);
+  }) : super(repaint: Listenable.merge([pose, selectedAccess]));
 
   final CorridorCamera camera;
   final ValueListenable<CameraPose> pose;
   final List<DestinationConfig> destinations;
   final DestinationConfig? selected;
+  final ValueListenable<DestinationAccess?>? selectedAccess;
   final ColorScheme colors;
   final FloorPlanProjection projection;
   final bool available;
@@ -437,16 +454,16 @@ class _EntrancePainter extends CustomPainter {
     final paint = Paint()..color = colors.outline;
     for (final destination in destinations) {
       final scene = _destinationScene(destination, projection);
-      if (destination == selected || scene == null) continue;
+      if (destination == selected || scene == null || !destination.enabled) {
+        continue;
+      }
       canvas.drawCircle(camera.screenPoint(scene, view), 3, paint);
     }
     final destination = selected;
     if (destination == null) return;
 
-    final scene = _destinationScene(destination, projection);
-    if (scene == null) {
-      final outline = destination.outlineSvg;
-      if (outline.isEmpty) return;
+    final outline = destination.outlineSvg;
+    if (outline.isNotEmpty) {
       final path = Path()
         ..addPolygon([
           for (final svg in outline)
@@ -459,18 +476,25 @@ class _EntrancePainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.5;
       canvas.drawPath(path, paint);
-      return;
     }
+    final access = selectedAccess?.value;
+    final svg = access?.entranceSvg;
+    final scene = svg != null
+        ? projection.sceneAtSvg(svg)
+        : (access != null
+              ? projection.sceneAtDistance(access.metres)
+              : _destinationScene(destination, projection));
+    if (scene == null || !destination.enabled) return;
     final center = camera.screenPoint(scene, view);
     paint
       ..style = PaintingStyle.stroke
       ..strokeWidth = 5
       ..color = colors.surface;
-    canvas.drawCircle(center, 10, paint);
+    canvas.drawCircle(center, MapViewportSettings.destinationRadius, paint);
     paint
       ..strokeWidth = 2.5
       ..color = colors.primary;
-    canvas.drawCircle(center, 10, paint);
+    canvas.drawCircle(center, MapViewportSettings.destinationRadius, paint);
   }
 
   @override
@@ -479,58 +503,97 @@ class _EntrancePainter extends CustomPainter {
       old.pose != pose ||
       old.destinations != destinations ||
       old.selected != selected ||
+      old.selectedAccess != selectedAccess ||
       old.projection != projection ||
       old.available != available ||
       old.colors != colors;
+}
+
+class _RoutePainter extends CustomPainter {
+  _RoutePainter({
+    required this.camera,
+    required this.pose,
+    required this.projection,
+    required this.route,
+    required this.available,
+  }) : super(repaint: Listenable.merge([pose, route]));
+
+  final CorridorCamera camera;
+  final ValueListenable<CameraPose> pose;
+  final FloorPlanProjection projection;
+  final ValueListenable<NavigationRoute?>? route;
+  final bool available;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final points = route?.value?.points;
+    if (!available || !projection.site.hasCorridorAlignment || points == null) {
+      return;
+    }
+    final view = pose.value;
+    final paint = Paint()
+      ..color = MapViewportSettings.routeColor
+      ..strokeWidth = MapViewportSettings.routeWidth
+      ..strokeCap = StrokeCap.round;
+    Offset? previous;
+    for (final point in points) {
+      final svg = projection.svgAtSite(point)!;
+      final screen = camera.screenPoint(projection.sceneAtSvg(svg), view);
+      if (previous != null && previous != screen) {
+        canvas.drawLine(previous, screen, paint);
+      }
+      previous = screen;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RoutePainter old) =>
+      old.camera != camera ||
+      old.pose != pose ||
+      old.projection != projection ||
+      old.route != route ||
+      old.available != available;
 }
 
 class _PositionPainter extends CustomPainter {
   _PositionPainter({
     required this.camera,
     required this.pose,
-    required this.site,
-    required this.destination,
+    required this.projection,
     required this.position,
     required this.heldPositionAge,
-    required this.routeColor,
     required this.available,
   }) : super(repaint: Listenable.merge([pose, position, heldPositionAge]));
 
   final CorridorCamera camera;
   final ValueListenable<CameraPose> pose;
-  final SiteConfig site;
-  final DestinationConfig? destination;
+  final FloorPlanProjection projection;
   final ValueListenable<double?> position;
   final ValueListenable<Duration?>? heldPositionAge;
-  final Color routeColor;
   final bool available;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final site = projection.site;
     if (!available || !site.hasCorridorAlignment) return;
     final distance = validPositionMeters(site.corridor, position.value);
     if (distance == null) return;
 
     final view = pose.value;
-    final start = camera.corridorPoint(distance, view);
-    final end = destination?.distanceMeters;
+    final start = camera.screenPoint(
+      projection.sceneAtDistance(distance),
+      view,
+    );
     final held = heldPositionAge?.value != null;
-    if (!held && end != null && end != distance) {
-      canvas.drawLine(
-        start,
-        camera.corridorPoint(end, view),
-        Paint()
-          ..color = routeColor
-          ..strokeWidth = 4
-          ..strokeCap = StrokeCap.round,
-      );
-    }
-
-    canvas.drawCircle(start, 8, Paint()..color = Colors.white);
+    const radius = MapViewportSettings.userMarkerRadius;
+    canvas.drawCircle(start, radius + 2, Paint()..color = Colors.white);
     canvas.drawCircle(
       start,
-      6,
-      Paint()..color = held ? const Color(0xFF666E77) : const Color(0xFF1968BF),
+      radius,
+      Paint()
+        ..color = held
+            ? MapViewportSettings.heldMarkerColor
+            : MapViewportSettings.userMarkerColor,
     );
   }
 
@@ -538,12 +601,10 @@ class _PositionPainter extends CustomPainter {
   bool shouldRepaint(_PositionPainter old) =>
       old.camera != camera ||
       old.pose != pose ||
-      old.site != site ||
-      old.destination != destination ||
+      old.projection != projection ||
       old.position != position ||
       old.heldPositionAge != heldPositionAge ||
-      old.available != available ||
-      old.routeColor != routeColor;
+      old.available != available;
 }
 
 Offset? _destinationScene(
@@ -554,7 +615,7 @@ Offset? _destinationScene(
     return projection.sceneAtSvg(entrance);
   }
   if (destination.distanceMeters case final distance?) {
-    return Offset(0, distance);
+    return projection.sceneAtDistance(distance);
   }
   return null;
 }
@@ -587,9 +648,15 @@ class _ConfigurationPainter extends CustomPainter {
         paint.color = Colors.blueGrey;
         canvas.drawLine(
           camera.corridorPoint(0, view),
-          camera.corridorPoint(site.corridor.lengthMeters, view),
+          camera.screenPoint(
+            projection.sceneAtDistance(site.corridor.lengthMeters),
+            view,
+          ),
           paint,
         );
+      } else if (site.floorPlan?.corridorSuggestion case final guide?) {
+        paint.color = Colors.blueGrey;
+        canvas.drawLine(at(guide.overlap.start), at(guide.overlap.end), paint);
       }
       paint.color = Colors.deepOrange;
       for (final opening
@@ -600,7 +667,8 @@ class _ConfigurationPainter extends CustomPainter {
       for (final point in [
         site.references.start,
         site.references.end,
-        ...site.references.entrances.values,
+        for (final room in site.destinations)
+          ...room.entrances.map((entrance) => entrance.reference.svg),
       ].nonNulls) {
         canvas.drawCircle(at(point), 4, paint);
       }

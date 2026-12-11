@@ -49,6 +49,21 @@ void main() {
 
     await expectLater(loadBundledSiteConfig(bundle), throwsFormatException);
   });
+
+  test('reports a missing member of the measured map deployment', () async {
+    final bundle = _SiteBundle({buildingJsonAsset: '{}'});
+    await expectLater(loadBundledSiteConfig(bundle), throwsFormatException);
+  });
+
+  test('optional vector loading preserves the measured room list without a vector asset', () async {
+    final bundle = _SiteBundle({
+      buildingJsonAsset: await File(buildingJsonAsset).readAsString(),
+      beaconConfigAsset: await File(beaconConfigAsset).readAsString(),
+    });
+    await expectLater(loadBundledSiteConfig(bundle), throwsFormatException);
+    final preview = await loadBundledSiteConfig(bundle, requireMapAsset: false);
+    expect(preview?.destinations, hasLength(9));
+  });
 }
 
 class _SiteBundle extends CachingAssetBundle {

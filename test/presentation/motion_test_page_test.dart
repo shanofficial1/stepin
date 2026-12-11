@@ -45,7 +45,7 @@ void main() {
         skipOffstage: false,
       );
       final marker = find.byKey(
-        const Key('position-and-route-layer'),
+        const Key('user-position-layer'),
         skipOffstage: false,
       );
       final floorPainter = tester.widget<CustomPaint>(floor).painter;

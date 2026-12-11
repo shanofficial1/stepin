@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -30,39 +31,134 @@ class _MapCoordinateInspectorState extends State<MapCoordinateInspector> {
   var _beacons = false;
   var _saving = false;
   MapPick? _pick;
+  SiteConfig? _preview;
+  bool get _corridorTarget => _target == _start || _target == _end;
 
   MapPixel? get _confirmed => switch (_target) {
-    _start => _site.references.start,
-    _end => _site.references.end,
-    _ => _site.references.entrances[_target],
+    _start => (_preview ?? _site).references.start,
+    _end => (_preview ?? _site).references.end,
+    _ => _site.references.optionsFor(_target).firstOrNull?.svg,
   };
 
-  Future<void> _confirm(MapPixel? point) async {
+  Future<void> _confirm(MapPixel? point, {bool accessOnly = false}) async {
+    if (_corridorTarget) {
+      _previewCorridor(
+        _target == _start ? point : (_preview ?? _site).references.start,
+        _target == _end ? point : (_preview ?? _site).references.end,
+      );
+      return;
+    }
     final current = _site.references;
     final entrances = Map.of(current.entrances);
-    if (_target != _start && _target != _end) {
-      if (point == null) {
+    final entranceOptions = Map.of(current.entranceOptions);
+    {
+      final choices = current.optionsFor(_target);
+      final previous = choices.firstOrNull;
+      final doorId = _pick?.geometryId;
+      final opening = _site.floorPlan!.openings[doorId];
+      if (point != null && !accessOnly) {
+        final room = _site.destinations.firstWhere(
+          (room) => room.id == _target,
+        );
+        if (opening != null && room.provisionalDoorId == doorId) {
+          point = segmentMidpoint(opening);
+        } else if (opening != null || !_nearOutline(point, room.outlineSvg)) {
+          _message('Choose a threshold on the selected room boundary.');
+          return;
+        }
+      }
+      final unchanged =
+          previous?.svg == point && previous?.accessOnly == accessOnly;
+      final updated = point == null
+          ? null
+          : EntranceReference(
+              svg: point,
+              doorId: !accessOnly && opening != null
+                  ? doorId
+                  : (unchanged ? previous?.doorId : null),
+              transverseVerified:
+                  unchanged && (previous?.transverseVerified ?? false),
+              accessOnly: accessOnly,
+            );
+      final options = [
+        ?updated,
+        ...choices
+            .skip(1)
+            .where(
+              (option) =>
+                  option.svg != updated?.svg &&
+                  (updated?.doorId == null || option.doorId != updated!.doorId),
+            ),
+      ];
+      if (options.isEmpty) {
         entrances.remove(_target);
+        entranceOptions.remove(_target);
       } else {
-        entrances[_target] = point;
+        entrances[_target] = options.first.svg;
+        entranceOptions[_target] = List.unmodifiable(options);
       }
     }
-    setState(() => _saving = true);
+    final references = FloorPlanReferences(
+      start: current.start,
+      end: current.end,
+      entrances: Map.unmodifiable(entrances),
+      entranceOptions: Map.unmodifiable(entranceOptions),
+      visualAlignment: current.visualAlignment,
+    );
     try {
-      final site = applyFloorPlanReferences(
-        _site,
-        FloorPlanReferences(
-          start: _target == _start ? point : current.start,
-          end: _target == _end ? point : current.end,
-          entrances: Map.unmodifiable(entrances),
-        ),
+      final site = applyFloorPlanReferences(_site, references);
+      final selected = site.destinations.firstWhere(
+        (room) => room.id == _target,
       );
-      await widget.onReferencesChanged(site);
-      if (mounted) setState(() => _site = site);
-    } on PlatformException catch (error) {
-      _message(error.message ?? 'Could not save reference');
+      if (point != null &&
+          site.hasCorridorAlignment &&
+          selected.entrances.firstOrNull?.accessMetres == null) {
+        _message(
+          accessOnly
+              ? 'Pick the verified access near the corridor centreline.'
+              : 'This threshold has no clear route to the corridor.',
+        );
+        return;
+      }
+      await _save(site);
     } on FormatException catch (error) {
       _message(error.message);
+    }
+  }
+
+  void _previewCorridor(MapPixel? start, MapPixel? end) {
+    final current = _site.references;
+    final preview = applyFloorPlanReferences(
+      _site,
+      FloorPlanReferences(
+        start: start,
+        end: end,
+        entrances: current.entrances,
+        entranceOptions: current.entranceOptions,
+        visualAlignment: true,
+      ),
+    );
+    setState(() {
+      _preview = preview;
+      _pick = null;
+      if (start != null && end == null) _target = _end;
+    });
+  }
+
+  Future<void> _save(SiteConfig site) async {
+    setState(() => _saving = true);
+    try {
+      await widget.onReferencesChanged(site);
+      if (mounted) {
+        setState(() {
+          _site = site;
+          _preview = null;
+          _pick = null;
+        });
+        _message('Map configuration saved');
+      }
+    } catch (_) {
+      _message('Could not save map configuration');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -160,6 +256,7 @@ class _MapCoordinateInspectorState extends State<MapCoordinateInspector> {
   @override
   Widget build(BuildContext context) {
     final floor = _site.floorPlan!;
+    final mapSite = _preview ?? _site;
     final pick = _pick;
     final suggestion = floor.suggestedOpenings[_target];
     final targetPoint = _confirmed;
@@ -208,14 +305,18 @@ class _MapCoordinateInspectorState extends State<MapCoordinateInspector> {
               flex: 3,
               child: CorridorMap(
                 key: ValueKey((
-                  _site.map.originPixels,
-                  _site.map.rotationRadians,
-                  _site.hasCorridorAlignment,
+                  mapSite.map.originPixels,
+                  mapSite.map.rotationRadians,
+                  mapSite.hasCorridorAlignment,
                 )),
-                site: _site,
-                destination: null,
+                site: mapSite,
+                destination: _corridorTarget
+                    ? null
+                    : mapSite.destinations.firstWhere(
+                        (room) => room.id == _target,
+                      ),
                 showGeometry: _geometry,
-                showBeacons: _beacons,
+                showBeacons: _beacons || _preview?.hasCorridorAlignment == true,
                 inspectedPoint: pick?.svg,
                 onMapPick: (point) => setState(() => _pick = point),
               ),
@@ -225,6 +326,33 @@ class _MapCoordinateInspectorState extends State<MapCoordinateInspector> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 children: [
+                  if (_corridorTarget) ...[
+                    Text(
+                      _target == _start
+                          ? 'Tap the top corridor centre at B1.'
+                          : 'Tap the bottom corridor centre at B3.',
+                    ),
+                    if (floor.corridorSuggestion case final guide?) ...[
+                      Text(
+                        'Side walls span '
+                        '${(guide.shorterWallMm / 1000).toStringAsFixed(3)} m and '
+                        '${(guide.longerWallMm / 1000).toStringAsFixed(3)} m. '
+                        'Verify the beacon endpoints on site.',
+                      ),
+                      TextButton(
+                        onPressed: _saving
+                            ? null
+                            : () => _previewCorridor(
+                                guide.overlap.start,
+                                guide.overlap.end,
+                              ),
+                        child: const Text('Preview suggested corridor'),
+                      ),
+                    ],
+                  ] else
+                    const Text(
+                      'Tap the room threshold or its verified corridor access point.',
+                    ),
                   if (pick == null)
                     const Text('Tap the plan to inspect a point.')
                   else ...[
@@ -245,10 +373,11 @@ class _MapCoordinateInspectorState extends State<MapCoordinateInspector> {
                               ),
                         child: const Text('Copy coordinates'),
                       ),
-                      TextButton(
-                        onPressed: _enterCoordinates,
-                        child: const Text('Enter SVG coordinates'),
-                      ),
+                      if (pick != null)
+                        TextButton(
+                          onPressed: _enterCoordinates,
+                          child: const Text('Enter SVG coordinates'),
+                        ),
                     ],
                   ),
                   DropdownButton<String>(
@@ -256,7 +385,10 @@ class _MapCoordinateInspectorState extends State<MapCoordinateInspector> {
                     value: _target,
                     onChanged: _saving
                         ? null
-                        : (value) => setState(() => _target = value!),
+                        : (value) => setState(() {
+                            _target = value!;
+                            _pick = null;
+                          }),
                     items: [
                       const DropdownMenuItem(
                         value: _start,
@@ -279,7 +411,9 @@ class _MapCoordinateInspectorState extends State<MapCoordinateInspector> {
                     ],
                   ),
                   if (targetPoint != null)
-                    Text('Confirmed SVG mm · ${_coordinates(targetPoint)}'),
+                    Text(
+                      '${_corridorTarget && _preview != null ? 'Preview' : 'Confirmed'} SVG mm · ${_coordinates(targetPoint)}',
+                    ),
                   if (suggestion != null)
                     TextButton(
                       onPressed: () => _selectPoint(
@@ -291,11 +425,25 @@ class _MapCoordinateInspectorState extends State<MapCoordinateInspector> {
                     spacing: 8,
                     children: [
                       FilledButton(
-                        onPressed: _saving || pick == null
+                        onPressed:
+                            _saving ||
+                                pick == null ||
+                                (!_corridorTarget && _preview != null)
                             ? null
                             : () => _confirm(pick.svg),
-                        child: const Text('Confirm reference'),
+                        child: Text(
+                          _corridorTarget
+                              ? 'Use endpoint'
+                              : 'Confirm threshold',
+                        ),
                       ),
+                      if (!_corridorTarget && _site.hasCorridorAlignment)
+                        TextButton(
+                          onPressed: _saving || pick == null || _preview != null
+                              ? null
+                              : () => _confirm(pick.svg, accessOnly: true),
+                          child: const Text('Confirm corridor access'),
+                        ),
                       if (targetPoint != null)
                         TextButton(
                           onPressed: _saving ? null : () => _confirm(null),
@@ -303,10 +451,48 @@ class _MapCoordinateInspectorState extends State<MapCoordinateInspector> {
                         ),
                     ],
                   ),
-                  if (_site.alignmentIssue case final issue?)
+                  if (_preview case final draft?)
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        FilledButton(
+                          onPressed:
+                              !_saving &&
+                                  (draft.hasCorridorAlignment ||
+                                      (draft.references.start == null &&
+                                          draft.references.end == null))
+                              ? () => _save(draft)
+                              : null,
+                          child: Text(
+                            draft.hasCorridorAlignment
+                                ? 'Save corridor'
+                                : 'Save reset',
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: _saving
+                              ? null
+                              : () => setState(() => _preview = null),
+                          child: const Text('Discard preview'),
+                        ),
+                      ],
+                    ),
+                  if (_corridorTarget && _site.hasCorridorAlignment)
+                    TextButton(
+                      onPressed: _saving
+                          ? null
+                          : () => _previewCorridor(null, null),
+                      child: const Text('Reset corridor'),
+                    ),
+                  if (mapSite.alignmentIssue case final issue?)
                     Text(issue)
                   else
-                    const Text('Corridor aligned to the confirmed references'),
+                    Text(
+                      _preview == null
+                          ? 'Corridor aligned to the confirmed references'
+                          : 'Preview · B2 is halfway between B1 and B3',
+                    ),
+                  if (mapSite.alignmentNotice case final notice?) Text(notice),
                   if (_beacons && !_site.hasCorridorAlignment)
                     const Text('Beacon overlay requires a corridor alignment.'),
                 ],
@@ -321,3 +507,21 @@ class _MapCoordinateInspectorState extends State<MapCoordinateInspector> {
 
 String _coordinates(MapPixel point) =>
     '${point.x.toStringAsFixed(3)}, ${point.y.toStringAsFixed(3)}';
+
+bool _nearOutline(MapPixel p, List<MapPixel> outline) {
+  var a = outline.last;
+  for (final b in outline) {
+    final dx = b.x - a.x, dy = b.y - a.y;
+    final square = dx * dx + dy * dy;
+    if (square > 0) {
+      final t = (((p.x - a.x) * dx + (p.y - a.y) * dy) / square).clamp(
+        0.0,
+        1.0,
+      );
+      final x = p.x - a.x - t * dx, y = p.y - a.y - t * dy;
+      if (math.sqrt(x * x + y * y) <= 350) return true;
+    }
+    a = b;
+  }
+  return false;
+}

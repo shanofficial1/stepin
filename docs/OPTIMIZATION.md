@@ -1,4 +1,18 @@
 # Performance engineering
+
+## Integrated diagnostics costs
+
+The production System Test uses one BLE scan, one native IMU callback stream and the existing fusion cadence. Page display refresh is capped by the existing 500 ms ticker, with listener removal on close. Opt-in recording uses a 32,000-event cap and a 90 s wall-clock limit based on Android monotonic time. Stop or lifecycle interruption detaches BLE and IMU trace work. CSV serialization runs in 128-row chunks after capture with a bounded retention of 10 files per CSV category. Normal navigation allocates no trace rows. Optional map preview reuses the existing painters, with marker animation independent of estimation and static vector decoding.
+
+Step Test stores a raw trial with a 60 s or 15,000-sample limit and builds synchronized CSV on explicit export. Candidate features use running sums, extrema and a minimum quaternion dot product in constant space. The orientation and gyro joins use the latest causal sample when available, with bounded fallback history. These design limits are verified in code and automated tests. Battery, estimator latency and frame timing on Android require the physical profiling protocol below.
+
+## Measured map rendering
+
+The bundle loader reads and validates the two JSON assets once per startup and caches immutable geometry. SVG header validation runs before the map opens. `flutter_svg` caches the compiled vector data, and each mounted map reuses its decoded picture until it is disposed. Pan and zoom share one camera pose and uniform projection across layers. No map data is reparsed during a gesture or sensor update.
+
+The floor-plan picture, room selection and position/route each have a repaint boundary. The position painter reads the accepted fusion position and held age. Its 180 ms tween continues from the current display position when interrupted. The search controls and vector layer stay out of the marker update path, and the footer computes guidance from the accepted metre value. The camera's min, initial and max zoom, padding, animation duration and relocation threshold are in [map_viewport_settings.dart](../lib/presentation/map/map_viewport_settings.dart).
+
+Map coordinate hit tests run on taps. The optional Developer Tools overlay repaints with camera or reference changes. The configuration page samples live diagnostics at 2 Hz while open. Measure SVG cold load, gesture frames and marker latency in Android profile mode using release-like assets. Deterministic painter tests verify layer independence. They do not establish device frame timing.
 Correctness first, then measure, then optimize. A high refresh rate does not imply accurate or timely position updates. Performance targets below are provisional engineering budgets, not measured results.
 
 ## Budgets and measurements

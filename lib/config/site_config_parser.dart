@@ -42,6 +42,8 @@ SiteConfig parseSiteConfig(String source) {
         id: id,
         name: fields.string('name'),
         distanceMeters: distance,
+        aliases: _readAliases(fields),
+        enabled: _readOptionalBool(fields, 'enabled', fallback: true),
       );
     }),
     beacons: root.uniqueRecords(
@@ -53,6 +55,23 @@ SiteConfig parseSiteConfig(String source) {
         ? null
         : _readPhoneHeight(root.object('phoneHeight')),
   );
+}
+
+List<String> _readAliases(_Fields fields) {
+  final value = fields.value('aliases');
+  if (value == null) return const [];
+  if (value is! List<Object?> ||
+      value.any((alias) => alias is! String || alias.trim().isEmpty)) {
+    fields.invalid('aliases', 'expected an array of nonempty names');
+  }
+  return List.unmodifiable(value.cast<String>().map((alias) => alias.trim()));
+}
+
+bool _readOptionalBool(_Fields fields, String key, {required bool fallback}) {
+  final value = fields.value(key);
+  if (value == null) return fallback;
+  if (value is! bool) fields.invalid(key, 'expected a boolean');
+  return value;
 }
 
 StraightCorridor _readCorridor(_Fields fields) {

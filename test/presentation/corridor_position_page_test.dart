@@ -29,7 +29,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       final floor = find.byKey(const Key('floor-plan-layer'));
-      final marker = find.byKey(const Key('position-and-route-layer'));
+      final marker = find.byKey(const Key('user-position-layer'));
       final entrances = find.byKey(const Key('destination-layer'));
       final staticPainter = tester.widget<CustomPaint>(floor).painter;
       expect(marker, paintsNothing);

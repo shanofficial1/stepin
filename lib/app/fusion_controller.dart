@@ -9,11 +9,15 @@ import '../engine/fusion/sensor_fusion_service.dart';
 import '../engine/localization/corridor_localizer.dart';
 import '../engine/motion/motion_processor.dart';
 import '../engine/motion/step_detector.dart';
+import '../engine/motion/step_detector_config.dart';
 import '../engine/motion/step_motion_session.dart';
+import '../engine/navigation/navigation_service.dart';
 import '../engine/pdr/movement_direction_estimator.dart';
 import '../engine/pdr/pdr_service.dart';
+import '../engine/rssi/rssi_filter.dart';
 import '../infrastructure/ble/ble_scanner.dart';
 import '../infrastructure/motion/motion_source.dart';
+import '../infrastructure/motion/positioning_trace.dart';
 import 'ble_scan_controller.dart';
 import 'corridor_position_controller.dart';
 
@@ -26,6 +30,7 @@ final class FusionController {
     required this.scanner,
     required this.reliability,
     Stream<MotionEvent>? motionEvents,
+    this.stepConfig = const StepDetectorConfig(),
   }) : service = SensorFusionService(path),
        pdr = PdrService(path) {
     radio.tracking.addListener(_onRadio);
@@ -45,8 +50,10 @@ final class FusionController {
   final BleReliabilityEstimator reliability;
   final SensorFusionService service;
   final PdrService pdr;
+  final StepDetectorConfig stepConfig;
   final displayedMetres = ValueNotifier<double?>(null);
   final heldAge = ValueNotifier<Duration?>(null);
+  final navigationFix = ValueNotifier<NavigationFix>(noNavigationFix);
   final debugUpdates = ValueNotifier<int>(0);
   final _clock = Stopwatch()..start();
   final _timing = Stopwatch();
@@ -67,6 +74,36 @@ final class FusionController {
   FusionBleMeasurement? _pendingRadio;
   FusionRadio? quality;
   int processingMicros = 0;
+  PositioningTrace? _trace;
+  StepDetector? get stepDetector => _motion?.detector;
+  double? get bleMeasurementMetres => quality?.measurement?.metres;
+
+  bool attachTrace(PositioningTrace trace) {
+    if (!active || _trace != null) return false;
+    _trace = trace;
+    scanner.onDiagnosticAdvertisement = _traceAdvertisement;
+    return true;
+  }
+
+  void detachTrace(PositioningTrace trace) {
+    if (!identical(_trace, trace)) return;
+    _trace = null;
+    scanner.onDiagnosticAdvertisement = null;
+  }
+
+  void _traceAdvertisement(BleAdvertisement packet, RssiSampleResult result) {
+    final trace = _trace;
+    if (trace == null || trace.full || !active) return;
+    final reading = scanner.readingFor(packet.beaconId);
+    trace.record('ble_packet', packet.timestampMicros * 1000, {
+      'beacon_id': packet.beaconId,
+      'raw_rssi_dbm': packet.rssiDbm,
+      'filtered_rssi_dbm': reading?.filteredRssiDbm,
+      'range_m': reading?.distance?.metres,
+      'beacon_age_nanos': (reading?.age.inMicroseconds ?? 0) * 1000,
+      'rssi_result': result.name,
+    });
+  }
 
   bool get active => _epoch != null;
   int? get epochNanos => _epoch;
@@ -95,6 +132,7 @@ final class FusionController {
       _flushRadio();
       service.tick(nowNanos);
       _publish();
+      _tracePosition('snapshot', nowNanos);
       debugUpdates.value++;
     });
     _publish();
@@ -119,7 +157,10 @@ final class FusionController {
   void _onRadio() {
     final status = scanner.status;
     if (status == BleScanStatus.inactive && !_scanWasInactive) {
-      _lastInactiveNanos = math.max(_lastInactiveNanos, radio.radioClockMicros * 1000);
+      _lastInactiveNanos = math.max(
+        _lastInactiveNanos,
+        radio.radioClockMicros * 1000,
+      );
     }
     _scanWasInactive = status == BleScanStatus.inactive;
     if (status == BleScanStatus.inactive || _imuPaused) {
@@ -128,7 +169,9 @@ final class FusionController {
     }
     if (status != BleScanStatus.scanning) {
       final native = _latestMotionState;
-      if (_epoch == null && native?.session != null && native!.clockNanos >= _lastInactiveNanos) {
+      if (_epoch == null &&
+          native?.session != null &&
+          native!.clockNanos >= _lastInactiveNanos) {
         _start(native.startNanos ?? native.clockNanos);
         _configureMotion(native);
       }
@@ -142,7 +185,9 @@ final class FusionController {
     _anchor(clockMicros * 1000);
     _start((scanner.scanStartMicros ?? clockMicros) * 1000);
     final native = _latestMotionState;
-    if (_motionSession == null && native?.session != null && native!.clockNanos >= _lastInactiveNanos) {
+    if (_motionSession == null &&
+        native?.session != null &&
+        native!.clockNanos >= _lastInactiveNanos) {
       _configureMotion(native);
     }
     final readings = radio.radioReadings;
@@ -179,6 +224,23 @@ final class FusionController {
     );
     _readPdrReference(raw, clockMicros * 1000);
     final fix = evaluated.measurement;
+    final trace = _trace;
+    if (trace != null && !trace.full) {
+      for (final entry in evaluated.beacons.entries) {
+        trace.record('ble_quality', clockMicros * 1000, {
+          'beacon_id': entry.key,
+          'beacon_weight': entry.value.weight,
+          'beacon_available': entry.value.available,
+        });
+      }
+      trace.record('ble_estimate', clockMicros * 1000, {
+        'ble_only_m': raw.positionMeters,
+        'ble_measurement_m': fix?.metres,
+        'ble_measurement_variance_m2': fix?.variance,
+        'ble_oldest_nanos': fix?.oldestNanos,
+        'ble_newest_nanos': fix?.newestNanos,
+      });
+    }
     if (fix == null) {
       _pendingRadio = null;
       service.markRadioUnavailable();
@@ -210,6 +272,7 @@ final class FusionController {
       oldest = math.min(oldest, stamp * 1000);
       newest = math.max(newest, stamp * 1000);
     }
+    final before = pdr.positionMeters;
     pdr.addBle((
       positionMeters: position,
       oldestNanos: oldest,
@@ -217,6 +280,7 @@ final class FusionController {
       contributors: raw.contributors.length,
       residualSigma: residual,
     ), nowNanos: time);
+    if (pdr.positionMeters != before) _tracePosition('pdr_ble_reference', time);
   }
 
   void _flushRadio() {
@@ -242,6 +306,7 @@ final class FusionController {
       motion: _sensorMotion(fix.newestNanos),
     );
     _publish();
+    _tracePosition('fusion_observe', fix.newestNanos, measurement: fix);
   }
 
   FusionMotion _sensorMotion(int time) =>
@@ -274,15 +339,21 @@ final class FusionController {
           return;
         }
         final session = _motion;
-        if (session == null) return;
+        final trace = _trace;
+        if (session == null && trace == null) return;
+        final onFrame = trace?.frame;
         for (final sample in event.inTimestampOrder()) {
-          final step = session.add(sample);
+          trace?.raw(sample);
+          final step = session?.add(sample, onFrame: onFrame);
+          if (step != null) trace?.decision(step, stepConfig);
           if (step != null && step.outcome == StepOutcome.accepted) {
             _predict(step);
           }
         }
-        if (session.detector.resolvedThroughNanos case final stamp?) {
-          pdr.confirmMotionThrough(stamp);
+        if (session?.detector.resolvedThroughNanos case final stamp?) {
+          if (pdr.confirmMotionThrough(stamp)) {
+            _tracePosition('pdr_radio_bracket', stamp);
+          }
         }
         _flushRadio();
     }
@@ -293,7 +364,7 @@ final class FusionController {
     final source = state.accelerationSource;
     _gyroAvailable = state.isStreaming(MotionSensor.gyroscope);
     _motion = source != null && state.isStreaming(MotionSensor.rotationVector)
-        ? StepMotionSession(accelerationSensor: source)
+        ? StepMotionSession(accelerationSensor: source, config: stepConfig)
         : null;
   }
 
@@ -301,7 +372,8 @@ final class FusionController {
     _timing
       ..reset()
       ..start();
-    final before = event.decisionNanos - event.durationNanos;
+    final before =
+        event.startNanos ?? event.decisionNanos - event.durationNanos;
     final context = pdr.directionAt(before);
     final evidence = pdr.directionEvidenceNanos;
     final previous = service.directionPriorAt(before);
@@ -333,10 +405,82 @@ final class FusionController {
         orientationReliable: true,
       ));
       _publish();
+      _tracePosition(
+        'pdr_predict',
+        event.decisionNanos,
+        candidateId: event.candidateId,
+      );
     }
     _timing.stop();
     processingMicros = _timing.elapsedMicroseconds;
   }
+
+  void _tracePosition(
+    String event,
+    int nanos, {
+    int? candidateId,
+    FusionBleMeasurement? measurement,
+  }) {
+    final trace = _trace;
+    if (trace == null || trace.full) return;
+    final direction = pdr.directionAt(nanos);
+    final detector = stepDetector;
+    trace.record(event, nanos, {
+      'candidate_id': candidateId,
+      'total_candidates': detector?.detectedCount,
+      'pending_candidates': detector?.pendingCount,
+      'accepted_steps': detector?.acceptedCount,
+      'rejected_candidates': detector?.rejectedCount,
+      'motion_classification': detector?.stateAt(nanos).name,
+      'step_length_m': pdr.latestLengthMeters,
+      'step_length_coefficient': pdr.coefficient,
+      'walking_distance_m': pdr.totalWalkingMeters,
+      'pdr_signed_displacement_m': pdr.longitudinalDisplacementMeters,
+      'pdr_direction': direction.direction.name,
+      'pdr_direction_confidence': direction.confidence,
+      'pdr_only_m': pdr.positionMeters,
+      'pdr_sigma_m': pdr.uncertaintyAt(nanos),
+      'ble_only_m': rawBleMetres,
+      'ble_measurement_m': measurement?.metres ?? bleMeasurementMetres,
+      'ble_measurement_variance_m2':
+          measurement?.variance ?? quality?.measurement?.variance,
+      'predicted_m': service.predictedMetres,
+      'fused_m': service.positionMetres,
+      'marker_m': service.displayedMetres,
+      'held': service.held,
+      'position_confidence': service.confidence,
+      'fusion_sigma_m': service.uncertainty,
+      'gain': service.gain,
+      'process_variance_m2': service.processVariance,
+      'prediction_variance_m2': service.predictionVariance,
+      'measurement_variance_m2': service.measurementVariance,
+      'posterior_variance_m2': service.posteriorVariance,
+      'innovation_m': service.innovation,
+      'nis': service.nis,
+      'innovation_gate': service.nis == null
+          ? null
+          : service.nis! > service.settings.nisThreshold
+          ? 'outside'
+          : 'inside',
+      'fusion_decision': service.decision.name,
+      'available_beacons': quality?.availableBeacons ?? 0,
+      'accepted_measurements': service.acceptedMeasurements,
+      'rejected_measurements': service.rejectedMeasurements,
+      'estimate_timestamp_nanos': service.timestampNanos,
+      'tracking_status': trackingStatus,
+    });
+  }
+
+  String get trackingStatus => !active
+      ? 'paused'
+      : service.held
+      ? 'held'
+      : service.displayedMetres == null
+      ? 'waiting for fix'
+      : 'tracking';
+
+  Map<String, Object?> get motionDevice =>
+      _latestMotionState?.device ?? const {};
 
   void _publish() {
     final displayTime = service.lastDisplayNanos;
@@ -344,14 +488,37 @@ final class FusionController {
         ? Duration(seconds: math.max(0, nowNanos - displayTime) ~/ 1000000000)
         : null;
     displayedMetres.value = service.displayedMetres;
+    final now = math.max(
+      navigationFix.value.nowNanos,
+      math.max(nowNanos, displayTime ?? 0),
+    );
+    navigationFix.value = (
+      metres: service.displayedMetres,
+      confidence: service.confidence,
+      uncertaintyMetres: service.uncertainty,
+      held: service.held,
+      walking: active && motion == FusionMotion.walking,
+      reanchored:
+          service.decision == FusionDecision.recovered ||
+          service.decision == FusionDecision.initialized,
+      nowNanos: now,
+      positionNanos: displayTime,
+      radioNanos:
+          active &&
+              service.bleReliability >= service.settings.minimumRadioQuality
+          ? service.lastTrustedRadioNanos
+          : null,
+    );
   }
 
   void dispose() {
+    if (_trace case final trace?) detachTrace(trace);
     radio.tracking.removeListener(_onRadio);
     unawaited(_motionSubscription?.cancel());
     _ticker?.cancel();
     displayedMetres.dispose();
     heldAge.dispose();
+    navigationFix.dispose();
     debugUpdates.dispose();
   }
 }

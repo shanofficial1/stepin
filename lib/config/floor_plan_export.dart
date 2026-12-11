@@ -52,7 +52,53 @@ SiteConfig parseBuildingSite({
   );
 
   final macs = <String>{};
+  final metadata = <String, _Fields>{};
+  if (deployment.value('destinationMetadata') != null) {
+    final entries = deployment.object('destinationMetadata');
+    for (final id in entries._values.keys) {
+      if (!rooms.any((room) => room.id == id)) {
+        entries.invalid(id, 'unknown room ID');
+      }
+      metadata[id] = entries.object(id);
+    }
+  }
+  final wallPolygons = _readPolygons(geometry, 'wallPolygonsMm', box);
+  final doorLeaves = _readPolygons(geometry, 'doorLeafPolygonsMm', box);
   final proposals = <String, String>{};
+  final ambiguous = <String>{};
+  for (final entry in openings.entries) {
+    final door = entry.value;
+    if ([door.start, door.end].any(
+      (jamb) => !doorLeaves.any(
+        (leaf) =>
+            leaf.any((vertex) => _distanceSquared(jamb, vertex) <= 61 * 61),
+      ),
+    )) {
+      continue;
+    }
+    final middle = segmentMidpoint(door);
+    final delta = _subtract(door.end, door.start);
+    final scale = 180 / math.sqrt(_distanceSquared(door.start, door.end));
+    final left = (x: middle.x - delta.y * scale, y: middle.y + delta.x * scale);
+    final right = (
+      x: middle.x + delta.y * scale,
+      y: middle.y - delta.x * scale,
+    );
+    final adjacent = rooms.where(
+      (room) =>
+          _insidePolygon(left, room.polygon) ||
+          _insidePolygon(right, room.polygon),
+    );
+    if (adjacent.length == 1) {
+      final id = adjacent.single.id;
+      if (proposals.containsKey(id)) {
+        ambiguous.add(id);
+      } else {
+        proposals[id] = entry.key;
+      }
+    }
+  }
+  ambiguous.forEach(proposals.remove);
   if (deployment.value('provisionalRoomOpenings') != null) {
     final entries = deployment.object('provisionalRoomOpenings');
     for (final id in entries._values.keys) {
@@ -61,7 +107,7 @@ SiteConfig parseBuildingSite({
           !openings.containsKey(opening)) {
         entries.invalid(id, 'unknown room or source opening');
       }
-      proposals[id] = opening;
+      // Legacy hints are checked above against the original geometry.
     }
   }
   final site = SiteConfig(
@@ -78,6 +124,13 @@ SiteConfig parseBuildingSite({
           name: room.name,
           distanceMeters: null,
           outlineSvg: room.polygon,
+          aliases: metadata[room.id] == null
+              ? const []
+              : _readAliases(metadata[room.id]!),
+          enabled:
+              metadata[room.id] == null ||
+              _readOptionalBool(metadata[room.id]!, 'enabled', fallback: true),
+          provisionalDoorId: proposals[room.id],
         ),
     ],
     beacons: deployment.uniqueRecords('beacons', (fields, id) {
@@ -95,11 +148,12 @@ SiteConfig parseBuildingSite({
       units: 'millimeters',
       viewBox: box,
       roominoOriginMm: origin,
-      wallPolygons: _readPolygons(geometry, 'wallPolygonsMm', box),
-      doorLeafPolygons: _readPolygons(geometry, 'doorLeafPolygonsMm', box),
+      wallPolygons: wallPolygons,
+      doorLeafPolygons: doorLeaves,
       walls: walls,
       openings: openings,
       suggestedOpenings: Map.unmodifiable(proposals),
+      corridorSuggestion: _inferCorridor(walls.values, length, wallPolygons),
     ),
     alignmentIssue: 'Confirmed corridor endpoints are required',
   );
@@ -132,23 +186,83 @@ FloorPlanReferences readFloorPlanReferences(SiteConfig site, Object? value) {
   }
 
   final entrances = <String, MapPixel>{};
+  final options = <String, List<EntranceReference>>{};
   if (fields.value('roomEntrances') != null) {
     final entries = fields.object('roomEntrances');
     for (final MapEntry(key: id, :value) in entries._values.entries) {
-      final opening = floor.openings[value];
-      final centre = value is String
-          ? (opening == null
-                ? entries.invalid(id, 'unknown opening ID')
-                : segmentMidpoint(opening))
-          : point(value, '${entries.path}.$id');
-      if (centre == null) entries.invalid(id, 'missing entrance coordinates');
-      entrances[id] = centre;
+      EntranceReference readEntrance(Object? value) {
+        if (value is String) {
+          final opening =
+              floor.openings[value] ??
+              entries.invalid(id, 'unknown opening ID');
+          return EntranceReference(
+            svg: segmentMidpoint(opening),
+            doorId: value,
+          );
+        }
+        if (value is Map<String, Object?>) {
+          final reference = _Fields(value, '${entries.path}.$id');
+          final doorId = reference.value('doorId') == null
+              ? null
+              : reference.string('doorId');
+          final opening = doorId == null
+              ? null
+              : floor.openings[doorId] ??
+                    reference.invalid('doorId', 'unknown opening ID');
+          final svg =
+              point(reference.value('pointMm'), '${reference.path}.pointMm') ??
+              (opening == null
+                  ? reference.invalid('pointMm', 'missing entrance coordinates')
+                  : segmentMidpoint(opening));
+          return EntranceReference(
+            svg: svg,
+            doorId: doorId,
+            transverseVerified: _readOptionalBool(
+              reference,
+              'transverseVerified',
+              fallback: false,
+            ),
+            accessOnly: _readOptionalBool(
+              reference,
+              'accessOnly',
+              fallback: false,
+            ),
+          );
+        }
+        return EntranceReference(
+          svg:
+              point(value, '${entries.path}.$id') ??
+              entries.invalid(id, 'missing entrance coordinates'),
+        );
+      }
+
+      final choices =
+          value is List<Object?> && value.isNotEmpty && value.first is! num
+          ? value.map(readEntrance).toList()
+          : [readEntrance(value)];
+      final doorIds = <String>{};
+      final positions = <MapPixel>{};
+      for (final choice in choices) {
+        final door = choice.doorId;
+        if ((door != null && !doorIds.add(door)) ||
+            !positions.add(choice.svg)) {
+          entries.invalid(id, 'duplicate entrance');
+        }
+      }
+      entrances[id] = choices.first.svg;
+      options[id] = List.unmodifiable(choices);
     }
   }
   return FloorPlanReferences(
     start: point(fields.value('startMm'), 'alignment.startMm'),
     end: point(fields.value('endMm'), 'alignment.endMm'),
     entrances: Map.unmodifiable(entrances),
+    entranceOptions: Map.unmodifiable(options),
+    visualAlignment: _readOptionalBool(
+      fields,
+      'visualAlignment',
+      fallback: false,
+    ),
   );
 }
 
@@ -156,11 +270,23 @@ Map<String, Object?> encodeFloorPlanReferences(
   FloorPlanReferences references,
 ) => {
   'coordinateSpace': 'svgMillimeters',
+  if (references.visualAlignment) 'visualAlignment': true,
   if (references.start case final point?) 'startMm': [point.x, point.y],
   if (references.end case final point?) 'endMm': [point.x, point.y],
   'roomEntrances': {
-    for (final MapEntry(key: id, value: point) in references.entrances.entries)
-      id: [point.x, point.y],
+    for (final id in {
+      ...references.entrances.keys,
+      ...references.entranceOptions.keys,
+    })
+      id: [
+        for (final option in references.optionsFor(id))
+          {
+            'pointMm': [option.svg.x, option.svg.y],
+            'doorId': ?option.doorId,
+            if (option.transverseVerified) 'transverseVerified': true,
+            if (option.accessOnly) 'accessOnly': true,
+          },
+      ],
   },
 };
 
@@ -175,14 +301,20 @@ SiteConfig applyFloorPlanReferences(
       .toList();
   final start = references.start;
   final end = references.end;
-  if ([
-        start,
-        end,
-        ...references.entrances.values,
-      ].nonNulls.any((point) => !_insideBox(point, box)) ||
-      references.entrances.keys.any(
-        (id) => !rooms.any((room) => room.id == id),
-      )) {
+  final roomIds = {
+    ...references.entrances.keys,
+    ...references.entranceOptions.keys,
+  };
+  if ([start, end].nonNulls.any((point) => !_insideBox(point, box)) ||
+      roomIds.any((id) => !rooms.any((room) => room.id == id)) ||
+      roomIds
+          .expand(references.optionsFor)
+          .any(
+            (option) =>
+                !_insideBox(option.svg, box) ||
+                (option.doorId != null &&
+                    !floor.openings.containsKey(option.doorId)),
+          )) {
     throw const FormatException(
       'Alignment contains coordinates outside the map or an unknown room',
     );
@@ -190,19 +322,31 @@ SiteConfig applyFloorPlanReferences(
   final length = site.corridor.lengthMeters;
   var aligned = false;
   var rotation = 0.0;
+  var longitudinalScale = _mmPerMeter;
+  String? notice;
   String? issue = 'Confirmed corridor endpoints are required';
   if (start != null && end != null) {
     final delta = _subtract(end, start);
     final measured =
         math.sqrt(delta.x * delta.x + delta.y * delta.y) / _mmPerMeter;
-    aligned = measured > 0 && (measured - length).abs() <= 0.001;
-    if (aligned) {
+    final discrepancy = (measured - length).abs();
+    if (references.visualAlignment && end.y <= start.y) {
+      issue = 'Choose B1 at the top and B3 at the bottom.';
+    } else if (measured > 0 &&
+        (discrepancy <= 0.001 ||
+            (references.visualAlignment && discrepancy <= length * 0.10))) {
       if (_crossesWall(start, delta, floor.wallPolygons)) {
-        aligned = false;
         issue = 'The confirmed corridor line crosses a measured wall';
       } else {
+        aligned = true;
         rotation = -math.atan2(delta.y, delta.x);
+        longitudinalScale = measured * _mmPerMeter / length;
         issue = null;
+        if (discrepancy > 0.001) {
+          notice =
+              'Selected map span: ${measured.toStringAsFixed(3)} m. '
+              'Tracking span: $length m. Marker positions are interpolated.';
+        }
       }
     } else {
       issue =
@@ -214,16 +358,61 @@ SiteConfig applyFloorPlanReferences(
     box,
     start: aligned ? start : null,
     rotation: rotation,
+    longitudinalScale: longitudinalScale,
   );
-  final cos = math.cos(rotation);
-  final sin = math.sin(rotation);
-  double? along(MapPixel? door) {
-    if (!aligned || door == null) return null;
-    final delta = _subtract(door, start!);
-    final distance = (delta.x * cos - delta.y * sin) / _mmPerMeter;
-    return distance >= -0.001 && distance <= length + 0.001
-        ? distance.clamp(0, length)
-        : null;
+  DestinationEntranceConfig entrance(EntranceReference reference) {
+    final pending = DestinationEntranceConfig(reference: reference);
+    if (!aligned) return pending;
+    final min = (x: box.x, y: box.y);
+    final point = map.siteAt(_subtract(reference.svg, min));
+    if (point.x < -0.001 || point.x > length + 0.001) return pending;
+    if (reference.accessOnly && point.y.abs() > 0.35) return pending;
+    final access = point.x.clamp(0.0, length).toDouble();
+    final pixel = map.pixelAt(site.corridor.pointAt(access));
+    final accessSvg = (x: pixel.x + box.x, y: pixel.y + box.y);
+    if (_crossesWall(
+      accessSvg,
+      _subtract(reference.svg, accessSvg),
+      floor.wallPolygons,
+    )) {
+      return pending;
+    }
+    return DestinationEntranceConfig(
+      reference: reference,
+      accessMetres: access,
+      transverseEnd: reference.transverseVerified && !reference.accessOnly
+          ? point
+          : null,
+    );
+  }
+
+  DestinationConfig configureRoom(DestinationConfig room) {
+    final choices = [
+      for (final reference in references.optionsFor(room.id))
+        if (references.visualAlignment &&
+            reference.doorId != null &&
+            floor.suggestedOpenings[room.id] != reference.doorId)
+          DestinationEntranceConfig(reference: reference)
+        else
+          entrance(reference),
+    ];
+    final accessible = choices
+        .where((entrance) => entrance.accessMetres != null)
+        .firstOrNull;
+    return DestinationConfig(
+      id: room.id,
+      name: room.name,
+      distanceMeters: accessible?.accessMetres,
+      outlineSvg: room.outlineSvg,
+      entranceSvg: switch ((accessible ?? choices.firstOrNull)?.reference) {
+        final EntranceReference ref when !ref.accessOnly => ref.svg,
+        _ => null,
+      },
+      aliases: room.aliases,
+      enabled: room.enabled,
+      entrances: List.unmodifiable(choices),
+      provisionalDoorId: room.provisionalDoorId,
+    );
   }
 
   return SiteConfig(
@@ -234,14 +423,7 @@ SiteConfig applyFloorPlanReferences(
     corridor: site.corridor,
     map: map,
     destinations: [
-      for (final room in rooms)
-        DestinationConfig(
-          id: room.id,
-          name: room.name,
-          distanceMeters: along(references.entrances[room.id]),
-          outlineSvg: room.outlineSvg,
-          entranceSvg: references.entrances[room.id],
-        ),
+      ...rooms.map(configureRoom),
       if (aligned) ...[
         const DestinationConfig(
           id: 'corridor:start',
@@ -259,6 +441,7 @@ SiteConfig applyFloorPlanReferences(
     phoneHeight: site.phoneHeight,
     floorPlan: floor,
     alignmentIssue: issue,
+    alignmentNotice: notice,
     references: references,
   );
 }
@@ -268,6 +451,7 @@ MapConfig _exportMap(
   SvgViewBox box, {
   MapPixel? start,
   double rotation = 0,
+  double longitudinalScale = _mmPerMeter,
 }) => MapConfig(
   asset: asset,
   widthPixels: box.width,
@@ -276,6 +460,7 @@ MapConfig _exportMap(
       ? (x: 0, y: 0)
       : _subtract(start, (x: box.x, y: box.y)),
   pixelsPerMeter: _mmPerMeter,
+  longitudinalPixelsPerMeter: longitudinalScale,
   rotationRadians: rotation,
 );
 
@@ -446,6 +631,80 @@ bool _insideBox(MapPixel p, SvgViewBox box) =>
     p.y <= box.y + box.height;
 
 MapPixel _subtract(MapPixel a, MapPixel b) => (x: a.x - b.x, y: a.y - b.y);
+
+double _distanceSquared(MapPixel a, MapPixel b) {
+  final d = _subtract(a, b);
+  return d.x * d.x + d.y * d.y;
+}
+
+bool _insidePolygon(MapPixel point, List<MapPixel> polygon) {
+  var inside = false;
+  var last = polygon.last;
+  for (final next in polygon) {
+    if ((last.y > point.y) != (next.y > point.y) &&
+        point.x <
+            last.x +
+                (next.x - last.x) * (point.y - last.y) / (next.y - last.y)) {
+      inside = !inside;
+    }
+    last = next;
+  }
+  return inside;
+}
+
+/// Find a unique narrow pair of long, approximately vertical source walls.
+/// Their common span gives a visual guide. It carries no beacon survey.
+({MapSegment overlap, double shorterWallMm, double longerWallMm})?
+_inferCorridor(
+  Iterable<MapSegment> walls,
+  double length,
+  List<List<MapPixel>> polygons,
+) {
+  final ordered =
+      [
+        for (final wall in walls)
+          if (wall.start.y < wall.end.y)
+            wall
+          else
+            (start: wall.end, end: wall.start),
+      ].where((wall) {
+        final d = _subtract(wall.end, wall.start);
+        return d.y >= length * 750 && d.x.abs() <= d.y * 0.05;
+      }).toList();
+  final candidates =
+      <({MapSegment overlap, double shorterWallMm, double longerWallMm})>[];
+  double xAt(MapSegment wall, double y) =>
+      wall.start.x +
+      (wall.end.x - wall.start.x) *
+          (y - wall.start.y) /
+          (wall.end.y - wall.start.y);
+  for (var i = 0; i < ordered.length; i++) {
+    final a = ordered[i];
+    for (final b in ordered.skip(i + 1)) {
+      final top = math.max(a.start.y, b.start.y);
+      final bottom = math.min(a.end.y, b.end.y);
+      if (bottom - top < length * 750 ||
+          [top, bottom].any((y) {
+            final gap = (xAt(a, y) - xAt(b, y)).abs();
+            return gap < 450 || gap > 3500;
+          })) {
+        continue;
+      }
+      MapPixel midpoint(double y) => (x: (xAt(a, y) + xAt(b, y)) / 2, y: y);
+      final start = midpoint(top);
+      final end = midpoint(bottom);
+      if (_crossesWall(start, _subtract(end, start), polygons)) continue;
+      final aLength = math.sqrt(_distanceSquared(a.start, a.end));
+      final bLength = math.sqrt(_distanceSquared(b.start, b.end));
+      candidates.add((
+        overlap: (start: start, end: end),
+        shorterWallMm: math.min(aLength, bLength),
+        longerWallMm: math.max(aLength, bLength),
+      ));
+    }
+  }
+  return candidates.length == 1 ? candidates.single : null;
+}
 
 /// The export fills wall polygons with the SVG even/odd rule. A positive
 /// length inside a filled region invalidates the straight navigable segment.

@@ -89,6 +89,7 @@ final class PdrService {
   int? _resolvedMotionThrough;
   int? _lastComparedRound;
   double? _position;
+  double? _originMeters;
   double _variance = 0;
   double _unresolved = 0;
   double _pendingMeters = 0;
@@ -106,6 +107,8 @@ final class PdrService {
   double? get averageLengthMeters => _count == 0 ? null : _distance / _count;
   double get totalWalkingMeters => _distance;
   double? get positionMeters => _position;
+  double? get longitudinalDisplacementMeters =>
+      _position == null ? null : _position! - _originMeters!;
   SitePoint? get sitePoint =>
       _position == null ? null : path.pointAt(_position!);
   PdrBleFix? get latestBle => _fixes.isEmpty ? null : _fixes.last;
@@ -146,6 +149,7 @@ final class PdrService {
     _start = _lastStep = _lastStepDecision = _lastRound = _consumedUntil = null;
     _resolvedMotionThrough = _lastComparedRound = null;
     _position = null;
+    _originMeters = null;
     _fixes.clear();
     _pending.clear();
     _variance =
@@ -238,7 +242,7 @@ final class PdrService {
     if (_fixes.length == _fixLimit) _fixes.removeFirst();
     _fixes.addLast(fix);
     if (_position == null) {
-      _position = fix.positionMeters;
+      _position = _originMeters = fix.positionMeters;
       _direction = MovementDirectionEstimator.unknown(
         DirectionReason.waitingForStep,
       );
@@ -250,7 +254,7 @@ final class PdrService {
   /// Duplicate, rejected and previous-session events cannot change any totals.
   bool addStep(StepDecision step) {
     final session = _start;
-    final start = step.decisionNanos - step.durationNanos;
+    final start = step.startNanos ?? step.decisionNanos - step.durationNanos;
     if (session == null ||
         start < session ||
         step.durationNanos <= 0 ||

@@ -27,16 +27,18 @@ Status: confirmed product scope; unresolved measurements explicitly marked.
 | FR14 | Developer tools: scanner; raw/filtered RSSI, distances, confidence/residuals/age, IMU and step candidates/accepted/rejected reasons, direction and fusion/gate status, position/latency, opt-in bounded logs and export. Native step detector baseline where available. |
 | FR15 | Device capability checks, appropriate Android foreground permissions, no background location/service, no network dependency. |
 
-## Map home milestone
+## Measured first floor
 
-- Use the full viewport for the map. Keep the **Search rooms** control fixed within the top safe area. Search all destinations from the bundled site by name, case-insensitively. Selecting a room closes the list, highlights its corridor entrance, and shows its name with a clear-selection action.
-- Fit the corridor at launch with its configured start above its end. Rotate and scale the measured floor plan uniformly. One-finger pan and pinch-to-zoom move the plan and entrance locations together. The defaults are 0.8× to 4× the first-open fit, with 56 logical pixels of additional pan travel. Edit [map_viewport_settings.dart](../lib/presentation/map/map_viewport_settings.dart) to tune them.
-- With a valid site and an unavailable floor plan, show a labeled **Development preview** using the configured corridor and entrance distances. Preview stroke width is illustrative. Without a site configuration, show **No building configured** and an empty room list.
-- Show **Current position unavailable** while a reliable fix is absent. Preserve destination selection while waiting. A valid fix on the configured corridor enables the user marker and, when a room is selected, the corridor route and remaining distance. The map and search use bundled data and run offline. Position updates repaint the position and route layer independently of the floor plan.
+- The app bundles the original [map.json](../assets/maps/map.json) and [map.svg](../assets/maps/map.svg). The Roomino export includes nine room polygons, wall polygons and six openings. The navigation graph and walkable survey are absent. The floor plan is 15.3 m by 24.7 m in its exported coordinate extent.
+- **Search rooms** stays fixed in the top safe area. Room selection highlights a confirmed threshold when available. Selecting a room with a pending entrance highlights its measured outline. After alignment, corridor start and end are also selectable destinations. Navigation distance follows the centreline to the projected threshold or selected endpoint.
+- The first-open view fits the full plan uniformly. Pan and pinch zoom move the plan and every placed marker together. After alignment the corridor runs from the MSc II side at the top to the Faculty Chamber side at the bottom. Zoom and animation settings live in [map_viewport_settings.dart](../lib/presentation/map/map_viewport_settings.dart).
+- The 19.2 m tracking model is active indoors with provisional beacon values. The app shows **Map alignment pending** until both map references are confirmed and pass length and wall checks. A missing reliable fix shows **Current position unavailable** once aligned. A held fused fix is shown with age and guidance pauses while it is held.
 
-### Supplying the measured floor plan
+### Confirming map references
 
-Place the SVG under `assets/maps/`, for example `assets/maps/floor_plan.svg`. Set `map.asset` in `assets/config/site.json` to the exact SVG path and declare both files under `flutter.assets` in `pubspec.yaml`. Export a self-contained SVG with the same aspect ratio, crop and orientation used by the measured map transform. Use a new site revision and update the transform when the exported coordinates change. With the measured site JSON bundled by itself, WAY shows the corridor preview until the SVG is bundled.
+Open **Developer Tools → Map Coordinate Inspector**. Preview the suggested corridor or tap each physical centreline reference using **Use endpoint**, first B1 at the top and then B3 at the bottom. Check B2 and the centreline in the preview and tap **Save corridor**. Visual alignment shows the map/model span discrepancy and preserves the SVG. For a room, confirm the threshold or its verified corridor access. **Select provisional door** selects the original opening centre as a candidate. The inspector saves confirmations locally and can copy the alignment JSON for a repeatable deployment.
+
+The six proposed links for MSc II, High Performance, Conference Room, Staff Toilet, Signal and Image Processing Lab, and AI Lab agree with their polygons and SVG door leaves. They await confirmation for guidance. Faculty Chamber, MSc I and Gents Toilet still require field-verified access. The side-wall spans of about 18.389 m and 20.143 m provide a shared-span preview. They leave the exact B1/B3 endpoints ambiguous.
 
 ## Non-functional requirements
 - Target along-corridor localization error within 0.5 m; evaluate median, p95, proportion <= 0.5 m and valid coverage. Target only; RSSI physics and phone/body offsets make guarantees impossible. Report physical 2D error separately from centreline projection.
@@ -57,4 +59,5 @@ Place the SVG under `assets/maps/`, for example `assets/maps/floor_plan.svg`. Se
 | Prototype history | Prior BLE-only and fingerprinting prototypes; optional comparison baseline, not final fused app. |
 
 ## Inputs required before genuine field deployment
-Actual current floor-plan asset and scale/orientation, measured x/y/z per beacon and matching IDs, phone height range, per-beacon model coefficients + validation data, test device list, real timestamped RSSI/IMU recordings with ground truth. Until provided, use labeled synthetic fixtures for unit/replay tests, not production positioning. User may add these later without blocking foundation development.
+
+Confirm both corridor references, intended route coverage, and usable room entrances. Supply lateral offsets or measured planar coordinates, individual installation heights, representative phone height and externally validated per-beacon model parameters. Field acceptance needs independently marked corridor ground truth, timestamped RSSI/IMU trials and repeat trials across devices. The current [beacon configuration](../assets/config/beacon_config.json) supersedes the historical addresses above.

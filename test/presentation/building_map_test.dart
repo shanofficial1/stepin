@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:way/app/navigation_controller.dart';
 import 'package:way/config/bundled_site_config.dart';
 import 'package:way/config/site_config.dart';
 import 'package:way/config/site_config_parser.dart';
+import 'package:way/engine/navigation/navigation_service.dart';
 import 'package:way/presentation/developer/map_coordinate_inspector.dart';
 import 'package:way/presentation/map/corridor_camera.dart';
 import 'package:way/presentation/map/corridor_map.dart';
@@ -12,7 +14,8 @@ import 'package:way/presentation/map/map_home.dart';
 
 void main() {
   final planLayer = find.byKey(const Key('floor-plan-layer'));
-  final positionLayer = find.byKey(const Key('position-and-route-layer'));
+  final positionLayer = find.byKey(const Key('user-position-layer'));
+  final routeLayer = find.byKey(const Key('navigation-route-layer'));
   final destinationLayer = find.byKey(const Key('destination-layer'));
 
   Future<SiteConfig> openPlan(
@@ -33,7 +36,7 @@ void main() {
     });
     expect(find.text('Floor plan unavailable'), findsNothing);
     expect(planLayer, paintsExactlyCountTimes(#drawPicture, 1));
-    return site!;
+    return site;
   }
 
   testWidgets(
@@ -68,6 +71,18 @@ void main() {
       addTearDown(held.dispose);
       late SiteConfig aligned;
       late DestinationConfig room;
+      late NavigationController navigation;
+      void update() => navigation.update((
+        metres: position.value,
+        held: held.value != null,
+        confidence: 0.9,
+        uncertaintyMetres: 0.2,
+        walking: false,
+        reanchored: false,
+        nowNanos: 0,
+        positionNanos: null,
+        radioNanos: null,
+      ));
       await openPlan(tester, (site) {
         aligned = applyFloorPlanReferences(
           site,
@@ -84,10 +99,17 @@ void main() {
         room = aligned.destinations.singleWhere(
           (room) => room.id == 'area_cqfwrlufe2',
         );
+        navigation = NavigationController(aligned)..select(room.id);
+        update();
+        position.addListener(update);
+        held.addListener(update);
+        addTearDown(navigation.dispose);
         return Scaffold(
           body: CorridorMap(
             site: aligned,
             destination: room,
+            destinationAccess: navigation.access,
+            route: navigation.route,
             reliablePositionMeters: position,
             heldPositionAge: held,
             showBeacons: true,
@@ -126,14 +148,30 @@ void main() {
       }
       expect(
         destinationLayer,
-        paints..circle(x: threshold.dx, y: threshold.dy, radius: 10),
+        paints
+          ..circle(radius: 3)
+          ..circle(radius: 3)
+          ..circle(x: threshold.dx, y: threshold.dy, radius: 10),
       );
       expect(
         positionLayer,
         paints
-          ..line(p1: from, p2: routeEnd)
+          ..circle(radius: 8)
           ..circle(x: from.dx, y: from.dy, radius: 6),
       );
+      final routePoints = <Offset>[];
+      expect(
+        routeLayer,
+        paints..everything((method, args) {
+          if (method == #drawLine) {
+            routePoints.addAll(args.take(2).cast<Offset>());
+          }
+          return true;
+        }),
+      );
+      expect(routePoints, hasLength(2));
+      expect((routePoints.first - from).distance, lessThan(1e-6));
+      expect((routePoints.last - routeEnd).distance, lessThan(1e-6));
 
       final staticPainter = tester.widget<CustomPaint>(planLayer).painter;
       position.value = 8.5;
@@ -153,13 +191,19 @@ void main() {
 
       held.value = const Duration(seconds: 3);
       await tester.pump();
-      expect(positionLayer, paintsExactlyCountTimes(#drawLine, 0));
-      expect(positionLayer, paints..circle(color: const Color(0xFF666E77)));
+      expect(routeLayer, paintsNothing);
+      expect(
+        positionLayer,
+        paints
+          ..circle(radius: 8)
+          ..circle(color: const Color(0xFF666E77)),
+      );
+      expect(navigation.session.state, NavigationState.positionUncertain);
     },
   );
 
   testWidgets(
-    'inspects a measured door and saves a point before corridor alignment',
+    'inspects original geometry and previews a corridor before saving',
     (tester) async {
       SiteConfig? changed;
       final site = await openPlan(
@@ -187,13 +231,22 @@ void main() {
       await tester.tapAt(centre);
       await tester.pumpAndSettle();
       expect(find.text('Geometry ID · door_p46k0c1qag'), findsOneWidget);
-      final reference = find.text('Confirm reference');
-      await tester.ensureVisible(reference);
-      await tester.tap(reference);
+      final suggest = find.text('Preview suggested corridor');
+      await tester.ensureVisible(suggest);
+      await tester.tap(suggest);
       await tester.pumpAndSettle();
-      expect(changed?.references.start?.x, closeTo(door.x, 1e-7));
-      expect(changed?.references.start?.y, closeTo(door.y, 1e-7));
-      expect(changed?.hasCorridorAlignment, isFalse);
+      expect(changed, isNull);
+      final save = find.text('Save corridor');
+      await tester.scrollUntilVisible(
+        save,
+        80,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(changed?.hasCorridorAlignment, isTrue);
+      expect(changed?.references.visualAlignment, isTrue);
+      expect(changed?.alignmentNotice, contains('19.2 m'));
     },
   );
 }

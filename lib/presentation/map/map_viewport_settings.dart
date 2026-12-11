@@ -19,4 +19,11 @@ abstract final class MapViewportSettings {
   /// Short visual correction for accepted positions. Larger relocations snap.
   static const markerAnimationDuration = Duration(milliseconds: 180);
   static const markerReanchorMeters = 3.0;
+
+  static const routeColor = Color(0xFF1968BF);
+  static const routeWidth = 4.0;
+  static const userMarkerColor = Color(0xFF1968BF);
+  static const heldMarkerColor = Color(0xFF666E77);
+  static const userMarkerRadius = 6.0;
+  static const destinationRadius = 10.0;
 }

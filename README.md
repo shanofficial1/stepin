@@ -1,6 +1,6 @@
 # WAY
 
-WAY is an offline indoor navigation project for Android (`com.way.indoornav.way`). Phase 1 provides the app shell and validates bundled building configuration at startup. The app currently opens with **No building configured** while measured site inputs are pending.
+WAY is an offline indoor navigation app for Android (`com.way.indoornav.way`). It opens the measured first-floor map and offers search across its nine named rooms. Confirm the corridor references in **Developer Tools → Map Coordinate Inspector** to display the fused position on the floor plan. The bundled beacon fits are provisional. See the [deployment requirements](docs/REQUIREMENTS.md#measured-first-floor).
 
 ## Run the checks
 

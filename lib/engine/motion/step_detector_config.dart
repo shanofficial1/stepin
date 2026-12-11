@@ -42,9 +42,19 @@ class StepDetectorConfig {
     this.motionHoldNanos = 1400000000,
     this.maximumAccelerationInput = 100,
     this.maximumSquaredRotationInput = 1600,
+    this.gyroProjectionAgeNanos = 40000000,
+    this.enableHandlingValidation = true,
+    this.minimumRotationSweepRadians = 0.16,
+    this.minimumRotationRms = 0.45,
+    this.rotationAmbiguousVerticalShare = 0.68,
+    this.weakTranslationRms = 0.9,
+    this.weakTranslationShare = 0.72,
+    this.maximumRotationDominantRms = 1.45,
+    this.rotationCouplingThreshold = 0.60,
+    this.maximumWaveformVariation = 2.7,
   });
 
-  static const revision = 1;
+  static const revision = 2;
   final int orientationAgeNanos;
   final int gyroscopeAgeNanos;
   final int inputGapNanos;
@@ -86,6 +96,12 @@ class StepDetectorConfig {
   final int motionHoldNanos;
   final double maximumAccelerationInput;
   final double maximumSquaredRotationInput;
+  final int gyroProjectionAgeNanos;
+  final bool enableHandlingValidation;
+  final double minimumRotationSweepRadians, minimumRotationRms;
+  final double rotationAmbiguousVerticalShare, weakTranslationRms;
+  final double weakTranslationShare, maximumRotationDominantRms;
+  final double rotationCouplingThreshold, maximumWaveformVariation;
 
   // Weights for the diagnostic confidence score. The score is not calibrated.
   static const baseScore = 0.55;

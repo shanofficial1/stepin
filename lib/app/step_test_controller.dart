@@ -42,6 +42,8 @@ class StepTestController extends ChangeNotifier {
   String? status;
   String? replayLabel;
   int? actualSteps;
+  String activity = '';
+  int? groundTruthSteps;
 
   StepDetector? get detector => _session?.detector;
   bool get saveFailed => _unsaved != null && !saving;
@@ -236,7 +238,9 @@ class StepTestController extends ChangeNotifier {
       if (capture.session.detector.finish(endNanos) case final decision?) {
         capture.decisions.add(decision);
       }
-      unawaited(_save(capture.trial(end, endNanos)));
+      unawaited(
+        _save(capture.trial(end, endNanos, activity, groundTruthSteps)),
+      );
     } else {
       _notify();
     }
@@ -310,12 +314,17 @@ class _StepCapture {
   final samples = <MotionSample>[];
   final decisions = <StepDecision>[];
 
-  MotionTrial trial(TrialEnd end, int endNanos) {
+  MotionTrial trial(
+    TrialEnd end,
+    int endNanos,
+    String activity,
+    int? actualSteps,
+  ) {
     final detector = session.detector;
     final time = startedAt.toIso8601String().substring(11, 19);
     return MotionTrial(
-      label: 'Step Test $time',
-      actualSteps: null,
+      label: activity.trim().isEmpty ? 'Step Test $time' : activity.trim(),
+      actualSteps: actualSteps,
       startedAtUtc: startedAt.toUtc(),
       startNanos: startNanos,
       endNanos: endNanos,
@@ -326,11 +335,24 @@ class _StepCapture {
       stepAnalysis: {
         'detectorRevision': StepDetectorConfig.revision,
         'acceptedSteps': detector.acceptedCount,
+        'detectedCandidates': detector.detectedCount,
         'rejectedCandidates': detector.rejectedCount,
         'decisions': [
           for (final event in decisions)
             {
               'outcome': event.outcome.name,
+              'candidateId': event.candidateId,
+              'startNanos': event.startNanos,
+              'latencyNanos': event.latencyNanos,
+              'peak': event.peak,
+              'valley': event.valley,
+              'verticalEnergy': event.verticalEnergy,
+              'horizontalEnergy': event.horizontalEnergy,
+              'angularSweep': event.angularSweep,
+              'orientationChange': event.orientationChange,
+              'rotationDetected': event.rotationDetected,
+              'rotationCoupling': event.rotationCoupling,
+              'waveformVariation': event.waveformVariation,
               'reason': event.reason.name,
               'timestampNanos': event.timestampNanos,
               'decisionNanos': event.decisionNanos,

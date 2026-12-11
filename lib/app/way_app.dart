@@ -158,7 +158,10 @@ class _ConfiguredHomeState extends State<_ConfiguredHome> {
     heldPositionAge: widget.reliablePositionMeters == null
         ? _fusion?.heldAge
         : null,
-    onOpenDeveloperTools: () => Navigator.of(context).push<void>(
+    navigationFix: widget.reliablePositionMeters == null
+        ? _fusion?.navigationFix
+        : null,
+    onOpenDeveloperTools: (navigation) => Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (context) => DeveloperTools(
           scanner: _ble,
@@ -167,6 +170,7 @@ class _ConfiguredHomeState extends State<_ConfiguredHome> {
           fusion: _fusion,
           site: () => _site,
           onReferencesChanged: _updateMap,
+          navigation: navigation,
         ),
       ),
     ),

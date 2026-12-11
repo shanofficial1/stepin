@@ -65,6 +65,7 @@ final class BleScanController extends ChangeNotifier {
   int _lastSession = 0;
   int _startMicros = 0;
   int _clockOffset = 0;
+  void Function(BleAdvertisement, RssiSampleResult)? onDiagnosticAdvertisement;
 
   BleScanStatus get status => _status;
   int? get errorCode => _errorCode;
@@ -184,6 +185,7 @@ final class BleScanController extends ChangeNotifier {
         if (result == RssiSampleResult.invalid) return;
         signal.raw = event;
         signal.lastWasOutlier = result == RssiSampleResult.outlier;
+        onDiagnosticAdvertisement?.call(event, result);
         if (result == RssiSampleResult.accepted &&
             _filteredUpdates.hasListener) {
           _filteredUpdates.add(signal.filter.valueAt(event.timestampMicros)!);

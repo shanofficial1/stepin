@@ -31,6 +31,9 @@ class MotionSample {
 
 enum OrientationStatus { aligned, missing, stale }
 
+typedef Vector3 = ({double x, double y, double z});
+typedef RotationQuaternion = ({double x, double y, double z, double w});
+
 class VerticalAcceleration {
   const VerticalAcceleration({
     required this.timestampNanos,
@@ -39,6 +42,9 @@ class VerticalAcceleration {
     this.orientationAgeNanos,
     this.metersPerSecondSquared,
     this.horizontalMetersPerSecondSquared,
+    this.worldLinear,
+    this.rotation,
+    this.gyroProjected = false,
   });
 
   final int timestampNanos;
@@ -47,6 +53,9 @@ class VerticalAcceleration {
   final double? metersPerSecondSquared;
   final double? horizontalMetersPerSecondSquared;
   final double magnitudeMetersPerSecondSquared;
+  final Vector3? worldLinear;
+  final RotationQuaternion? rotation;
+  final bool gyroProjected;
 }
 
 /// Aligns device-frame acceleration to the newest received orientation at or
@@ -91,15 +100,23 @@ class MotionProcessor {
     return true;
   }
 
-  VerticalAcceleration verticalAcceleration(MotionSample acceleration) {
+  VerticalAcceleration verticalAcceleration(
+    MotionSample acceleration, {
+    MotionSample? gyroscope,
+    int maximumProjectionNanos = 0,
+  }) {
     assert(
       acceleration.sensor == MotionSensor.accelerometer ||
           acceleration.sensor == MotionSensor.linearAcceleration,
     );
-    MotionSample? orientation;
-    for (final candidate in _orientations) {
-      if (candidate.timestampNanos > acceleration.timestampNanos) break;
-      orientation = candidate;
+    final newest = _orientations.lastOrNull;
+    MotionSample? orientation = newest;
+    if (newest != null && newest.timestampNanos > acceleration.timestampNanos) {
+      orientation = null;
+      for (final candidate in _orientations) {
+        if (candidate.timestampNanos > acceleration.timestampNanos) break;
+        orientation = candidate;
+      }
     }
     final magnitude = vectorMagnitude(acceleration);
     final time = acceleration.timestampNanos;
@@ -124,28 +141,65 @@ class MotionProcessor {
         ? q[3]
         : math.sqrt(math.max(0, 1 - _normSquared(q)));
     final norm = math.sqrt(_normSquared(q) + w * w);
-    final x = q[0] / norm;
-    final y = q[1] / norm;
-    final z = q[2] / norm;
-    final scalar = w / norm;
-    // The final row of Android's device-to-world rotation matrix projects
-    // directly onto world +Z (up), regardless of display rotation.
+    var rotation = (
+      x: q[0] / norm,
+      y: q[1] / norm,
+      z: q[2] / norm,
+      w: w / norm,
+    );
+    var projected = false;
+    if (gyroscope != null &&
+        age > 0 &&
+        age <= maximumProjectionNanos &&
+        gyroscope.timestampNanos >= orientation.timestampNanos &&
+        gyroscope.timestampNanos <= time) {
+      final v = gyroscope.values;
+      final speed = math.sqrt(_normSquared(v));
+      if (speed > 0 && speed <= 40) {
+        final halfAngle = speed * age * 0.5e-9;
+        final scale = math.sin(halfAngle) / speed;
+        final dx = v[0] * scale, dy = v[1] * scale, dz = v[2] * scale;
+        final dw = math.cos(halfAngle);
+        final (x: x, y: y, z: z, w: scalar) = rotation;
+        // Android gyroscope rates are in the device frame, so compose on the right.
+        rotation = (
+          x: scalar * dx + x * dw + y * dz - z * dy,
+          y: scalar * dy - x * dz + y * dw + z * dx,
+          z: scalar * dz + x * dy - y * dx + z * dw,
+          w: scalar * dw - x * dx - y * dy - z * dz,
+        );
+        projected = true;
+      }
+    }
+    final (x: x, y: y, z: z, w: scalar) = rotation;
     final a = acceleration.values;
-    final worldUp =
+    final worldX =
+        (1 - 2 * (y * y + z * z)) * a[0] +
+        2 * (x * y - z * scalar) * a[1] +
+        2 * (x * z + y * scalar) * a[2];
+    final worldY =
+        2 * (x * y + z * scalar) * a[0] +
+        (1 - 2 * (x * x + z * z)) * a[1] +
+        2 * (y * z - x * scalar) * a[2];
+    final worldZ =
         2 * (x * z - y * scalar) * a[0] +
         2 * (y * z + x * scalar) * a[1] +
-        (1 - 2 * (x * x + y * y)) * a[2];
+        (1 - 2 * (x * x + y * y)) * a[2] -
+        (acceleration.sensor == MotionSensor.accelerometer
+            ? gravityMetersPerSecondSquared
+            : 0);
     return VerticalAcceleration(
       timestampNanos: time,
       orientation: OrientationStatus.aligned,
       magnitudeMetersPerSecondSquared: magnitude,
       orientationAgeNanos: age,
-      metersPerSecondSquared: acceleration.sensor == MotionSensor.accelerometer
-          ? worldUp - gravityMetersPerSecondSquared
-          : worldUp,
+      metersPerSecondSquared: worldZ,
       horizontalMetersPerSecondSquared: math.sqrt(
-        math.max(0, _normSquared(a) - worldUp * worldUp),
+        worldX * worldX + worldY * worldY,
       ),
+      worldLinear: (x: worldX, y: worldY, z: worldZ),
+      rotation: rotation,
+      gyroProjected: projected,
     );
   }
 

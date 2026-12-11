@@ -10,6 +10,8 @@ import 'package:way/engine/localization/corridor_localizer.dart';
 import 'package:way/engine/motion/motion_processor.dart';
 import 'package:way/infrastructure/ble/ble_scanner.dart';
 import 'package:way/infrastructure/motion/motion_source.dart';
+import 'package:way/infrastructure/motion/pdr_csv_store.dart';
+import 'package:way/infrastructure/motion/positioning_trace.dart';
 
 import '../fixtures/corridor_localization_replay.dart';
 import '../fixtures/pdr_motion_replay.dart';
@@ -42,6 +44,9 @@ void main() {
 
       const first = 1000000000;
       imu.add(_active(1, first));
+      final trace = PositioningTrace(DateTime.utc(2026), first);
+      expect(controller.attachTrace(trace), isTrue);
+      expect(controller.attachTrace(trace), isFalse);
       scanner.stream.add(
         const BleScanState(
           BleScanStatus.scanning,
@@ -78,8 +83,48 @@ void main() {
       expect(controller.service.alternatives, hasLength(3));
       expect(controller.displayedMetres.value, initial);
       expect(controller.heldAge.value, isNotNull);
+      expect(controller.stepDetector?.acceptedCount, 1);
+      for (final frame in walking(
+        'rotation handling',
+        [640],
+        vertical: 1.6,
+        horizontal: 1.05,
+        rotation: 1.4,
+      ).frames) {
+        final offset = first + walk.frames.last.time + 20000000;
+        imu.add(
+          MotionBatch(
+            offset + frame.time,
+            1,
+            rawMotion(frame, offsetNanos: offset, tilt: 0.7),
+          ),
+        );
+      }
+      expect(controller.pdr.acceptedSteps, 1);
+      expect(controller.stepDetector?.rejectedCount, greaterThan(0));
+      controller.detachTrace(trace);
+      final trial = trace.finish(
+        DiagnosticCsvKind.fusion,
+        controller.nowNanos,
+        'stop',
+      );
+      final events = trial.rows.map((row) => row[1]).toList();
+      expect(
+        events,
+        containsAll([
+          'ble_packet',
+          'imu_raw',
+          'imu_processed',
+          'step_decision',
+          'pdr_predict',
+          'fusion_observe',
+          'end',
+        ]),
+      );
+      expect(events.where((event) => event == 'pdr_predict'), hasLength(1));
+      expect(trial.rows.every((row) => row[2] == first), isTrue);
 
-      const second = 4000000000;
+      const second = 6000000000;
       scanner.stream.add(
         const BleScanState(BleScanStatus.inactive, second ~/ 1000 - 100),
       );

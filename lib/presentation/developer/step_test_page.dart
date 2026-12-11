@@ -4,6 +4,9 @@ import '../../app/step_test_controller.dart';
 import '../../engine/motion/step_detector.dart';
 import '../../infrastructure/motion/android_motion_source.dart';
 import '../../infrastructure/motion/motion_trial_store.dart';
+import '../../infrastructure/motion/pdr_csv_store.dart';
+import '../../infrastructure/motion/positioning_trace.dart';
+import '../../engine/motion/step_motion_session.dart';
 
 class StepTestPage extends StatefulWidget {
   const StepTestPage({super.key});
@@ -18,12 +21,55 @@ class _StepTestPageState extends State<StepTestPage> {
     MotionTrialStore(),
   );
   bool _exporting = false;
+  final _csv = DiagnosticCsvStore<DiagnosticCsvTrial>(DiagnosticCsvKind.step);
 
-  Future<void> _export(SavedMotionTrial trial) async {
+  Future<void> _export(SavedMotionTrial trial, {bool csv = false}) async {
     setState(() => _exporting = true);
     String? message;
     try {
-      if (await _test.store.export(trial.id)) message = 'Recording exported';
+      var exported = false;
+      if (csv) {
+        final raw = await _test.store.read(trial.id);
+        final trace = PositioningTrace(
+          raw.startedAtUtc,
+          raw.startNanos,
+          rowLimit: MotionTrial.sampleLimit * 3 + 1,
+        );
+        final session = StepMotionSession(
+          accelerationSensor: raw.state.accelerationSource,
+          config: _test.config,
+        );
+        trace.metadata(
+          raw.startNanos,
+          raw.label,
+          raw.actualSteps,
+          raw.state.device,
+        );
+        for (var index = 0; index < raw.samples.length; index++) {
+          final sample = raw.samples[index];
+          trace.raw(sample);
+          final decision = session.add(sample, onFrame: trace.frame);
+          if (decision != null) trace.decision(decision, _test.config);
+          if ((index + 1) % 512 == 0) {
+            await Future<void>.delayed(Duration.zero);
+            if (!mounted) return;
+          }
+        }
+        if (session.detector.finish(raw.endNanos) case final decision?) {
+          trace.decision(decision, _test.config);
+        }
+        final export = trace.finish(
+          DiagnosticCsvKind.step,
+          raw.endNanos,
+          raw.end.name,
+        );
+        await _csv.save(export);
+        if (!mounted) return;
+        exported = await _csv.export(export.id);
+      } else {
+        exported = await _test.store.export(trial.id);
+      }
+      if (exported) message = 'Recording exported';
     } catch (_) {
       message = 'Could not export the recording';
     }
@@ -98,6 +144,22 @@ class _StepTestPageState extends State<StepTestPage> {
       if (_test.status case final status?) Text(status),
       if (_test.saving) const Text('Saving recording…'),
       if (_test.saveFailed) const Text('Could not save the recording'),
+      TextField(
+        decoration: const InputDecoration(labelText: 'Test activity'),
+        onChanged: (value) => _test.activity = value,
+        maxLength: 80,
+      ),
+      TextField(
+        decoration: const InputDecoration(
+          labelText: 'Manually counted genuine steps',
+        ),
+        keyboardType: TextInputType.number,
+        onChanged: (value) =>
+            _test.groundTruthSteps = switch (int.tryParse(value.trim())) {
+              final int count when count >= 0 => count,
+              _ => null,
+            },
+      ),
     ],
   );
 
@@ -116,6 +178,8 @@ class _StepTestPageState extends State<StepTestPage> {
       children: [
         Text('Accepted steps · $accepted'),
         Text('Rejected candidates · ${detector?.rejectedCount ?? 0}'),
+        Text('Total candidates · ${detector?.detectedCount ?? 0}'),
+        Text('Pending candidates · ${detector?.pendingCount ?? 0}'),
         Text('Motion state · ${_motionLabel(motion)}'),
         Text(
           'Peak–valley amplitude · ${(detector?.amplitude ?? 0).toStringAsFixed(2)} m/s²',
@@ -128,8 +192,13 @@ class _StepTestPageState extends State<StepTestPage> {
           'Step confidence · ${latest?.confidence.toStringAsFixed(2) ?? '—'}',
         ),
         Text(
-          'Latest decision · ${latest == null ? '—' : _decisionLabel(latest)}',
+          'Latest decision · ${latest == null ? '—' : stepDecisionLabel(latest)}',
         ),
+        if (latest != null)
+          Text(
+            'Candidate ${latest.candidateId} · validation latency '
+            '${(latest.latencyNanos / 1000000).toStringAsFixed(0)} ms',
+          ),
         if (_test.running) Text('Recorded samples · ${_test.sampleCount}'),
         if (_test.replayLabel case final label?) Text('Replay · $label'),
         if (_test.actualSteps case final actual?)
@@ -168,6 +237,13 @@ class _StepTestPageState extends State<StepTestPage> {
                     : () => _export(trial),
                 icon: const Icon(Icons.download_outlined),
               ),
+              IconButton(
+                tooltip: 'Export synchronized CSV for ${trial.label}',
+                onPressed: _test.busy || _exporting
+                    ? null
+                    : () => _export(trial, csv: true),
+                icon: const Icon(Icons.table_chart_outlined),
+              ),
             ],
           ),
         ),
@@ -183,7 +259,7 @@ String _motionLabel(StepMotionState state) => switch (state) {
   StepMotionState.handling => 'Unconfirmed motion',
 };
 
-String _decisionLabel(StepDecision decision) {
+String stepDecisionLabel(StepDecision decision) {
   final reason = switch (decision.reason) {
     StepReason.validatedCycle => 'Validated acceleration cycle',
     StepReason.periodicCycle => 'Validated cycle with consistent cadence',
@@ -197,6 +273,12 @@ String _decisionLabel(StepDecision decision) {
     StepReason.offAxisMotion => 'Motion was mostly off-axis',
     StepReason.handlingMotion => 'Low confidence after motion validation',
     StepReason.duplicateImpact => 'Peak too close to the previous step',
+    StepReason.weakTranslation =>
+      'Weak vertical evidence with mixed-axis motion',
+    StepReason.rotationDominant =>
+      'Rotational contribution with weak translation',
+    StepReason.irregularWaveform =>
+      'Excess variation within the acceleration cycle',
   };
   return '${decision.outcome == StepOutcome.accepted ? 'Accepted' : 'Rejected'} · $reason';
 }

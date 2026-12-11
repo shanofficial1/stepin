@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app/ble_scan_controller.dart';
 import '../../app/corridor_position_controller.dart';
 import '../../app/fusion_controller.dart';
+import '../../app/navigation_controller.dart';
 import '../../config/site_config.dart';
 import '../../domain/path_segment.dart';
 import 'ble_scanner_page.dart';
@@ -10,6 +11,7 @@ import 'corridor_position_page.dart';
 import 'map_configuration_page.dart';
 import 'map_coordinate_inspector.dart';
 import 'motion_test_page.dart';
+import 'navigation_debug_page.dart';
 import 'pdr_test_page.dart';
 import 'sensor_fusion_page.dart';
 import 'step_test_page.dart';
@@ -22,6 +24,7 @@ class DeveloperTools extends StatelessWidget {
     this.fusion,
     this.site,
     this.onReferencesChanged,
+    this.navigation,
     super.key,
   });
 
@@ -31,6 +34,7 @@ class DeveloperTools extends StatelessWidget {
   final FusionController? fusion;
   final SiteConfig? Function()? site;
   final Future<void> Function(SiteConfig)? onReferencesChanged;
+  final NavigationController? navigation;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -120,14 +124,35 @@ class DeveloperTools extends StatelessWidget {
           ),
           ListTile(
             leading: const Icon(Icons.track_changes),
-            title: const Text('Sensor Fusion Debug'),
+            title: const Text('System Test'),
+            subtitle: const Text('Live BLE, steps, PDR and sensor fusion'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context).push<void>(
               MaterialPageRoute(
-                builder: (context) => SensorFusionPage(controller: fusion),
+                builder: (context) => SensorFusionPage(
+                  controller: fusion,
+                  site: site?.call(),
+                  navigation: navigation,
+                ),
               ),
             ),
           ),
+          if (navigation != null && site?.call() != null)
+            ListTile(
+              leading: const Icon(Icons.navigation_outlined),
+              title: const Text('Navigation Debug'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (context) => NavigationDebugPage(
+                    site: site!.call()!,
+                    navigation: navigation!,
+                    position: fusion?.displayedMetres,
+                    heldAge: fusion?.heldAge,
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     ),

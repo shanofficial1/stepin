@@ -9,6 +9,9 @@ abstract interface class PathSegment {
   SitePoint pointAt(double distanceMeters);
 }
 
+bool validPathDistance(PathSegment path, double metres) =>
+    metres.isFinite && metres >= 0 && metres <= path.lengthMeters;
+
 final class StraightCorridor implements PathSegment {
   factory StraightCorridor({
     required String id,

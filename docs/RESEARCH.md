@@ -1,4 +1,10 @@
 # Research-to-implementation decision guide
+
+## Step detector revision 2
+
+Revision 2 retains causal adaptive peak–valley detection and adds conditional checks for weak mixed-axis translation, wrist-like rotation and unusual variation. The world quaternion can be advanced over a short age gap by multiplying it on the right by the axis-angle increment from the causal body-frame gyro observation. Candidate features include time-weighted angular speed, quaternion excursion, gyro–horizontal Pearson correlation and normalized vertical variation. High rotation alone is compatible with genuine walking. Cadence remains optional.
+
+Source inspection established one gravity subtraction on the raw accelerometer path and verified the Android device-to-world convention with deterministic X/Y/Z/combined rotations. Stationary wrist rotation can still translate the phone, and lag between acceleration and rotation can introduce gravity residuals. The precise causes of the supplied stationary false positives require recordings. The high vertical RMS and crest gates explain how **some** large shakes are rejected. The 3.1 m/s² setting caps the adaptive minimum amplitude threshold. See the [ablation, exact equations and settings](CHATGPT_REVIEW_REPORT.md#e-false-step-investigation).
 Status: literature-supported candidates and mathematical adaptations, not validated WAY results. Implement simple baselines, replay identical data, select on held-out accuracy, latency and resource use. No need to read every paper before coding.
 
 ## R1 — External beacon calibration

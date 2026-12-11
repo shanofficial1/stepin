@@ -49,11 +49,12 @@ class MapConfigurationPage extends StatelessWidget {
             if (site.alignmentIssue case final issue?)
               Text(issue)
             else ...[
+              if (site.alignmentNotice case final notice?) Text(notice),
               Text(
                 'Local SVG origin · ${map.originPixels.x}, ${map.originPixels.y}',
               ),
               Text(
-                'SVG transform · ${map.pixelsPerMeter} units/m · rotation ${map.rotationRadians.toStringAsFixed(4)} rad',
+                'SVG transform · ${map.longitudinalPixelsPerMeter.toStringAsFixed(1)} longitudinal units/m · rotation ${map.rotationRadians.toStringAsFixed(4)} rad',
               ),
               Text(
                 'Display rotation · ${projection.rotation.toStringAsFixed(4)} rad',

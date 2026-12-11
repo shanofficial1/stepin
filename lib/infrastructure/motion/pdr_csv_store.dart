@@ -7,7 +7,8 @@ typedef SavedPdrTrial = ({String id, DateTime startedAt});
 
 enum DiagnosticCsvKind {
   pdr('pdr', 'pdrDirectory', 'exportPdr'),
-  fusion('fusion', 'fusionDirectory', 'exportFusion');
+  fusion('fusion', 'fusionDirectory', 'exportFusion'),
+  step('step', 'stepDirectory', 'exportStep');
 
   const DiagnosticCsvKind(this.prefix, this.directoryMethod, this.exportMethod);
   final String prefix, directoryMethod, exportMethod;
@@ -24,7 +25,7 @@ class DiagnosticCsvTrial {
           '${Random.secure().nextInt(0x100000000).toRadixString(16).padLeft(8, '0')}.csv';
 
   final DateTime startedAt;
-  final List<List<Object?>> rows;
+  final Iterable<List<Object?>> rows;
   final List<String> header;
   final String id;
 }
@@ -116,9 +117,10 @@ class DiagnosticCsvStore<T extends DiagnosticCsvTrial> {
       try {
         await output.writeString('${trial.header.join(',')}\r\n');
         final chunk = StringBuffer();
-        for (var index = 0; index < trial.rows.length; index++) {
-          chunk.write('${trial.rows[index].map(_field).join(',')}\r\n');
-          if ((index + 1) % 128 == 0) {
+        var index = 0;
+        for (final row in trial.rows) {
+          chunk.write('${row.map(_field).join(',')}\r\n');
+          if (++index % 128 == 0) {
             await output.writeString(chunk.toString());
             chunk.clear();
           }

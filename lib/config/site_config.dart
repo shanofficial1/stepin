@@ -15,6 +15,7 @@ final class SiteConfig {
     this.phoneHeight,
     this.floorPlan,
     this.alignmentIssue,
+    this.alignmentNotice,
     this.references = const FloorPlanReferences(),
   }) : destinations = List.unmodifiable(destinations),
        beacons = List.unmodifiable(beacons);
@@ -30,6 +31,7 @@ final class SiteConfig {
   final PhoneHeightConfig? phoneHeight;
   final FloorPlanGeometry? floorPlan;
   final String? alignmentIssue;
+  final String? alignmentNotice;
   final FloorPlanReferences references;
 
   bool get hasCorridorAlignment => alignmentIssue == null;
@@ -40,10 +42,49 @@ typedef SvgViewBox = ({double x, double y, double width, double height});
 typedef MapSegment = ({MapPixel start, MapPixel end});
 
 final class FloorPlanReferences {
-  const FloorPlanReferences({this.start, this.end, this.entrances = const {}});
+  const FloorPlanReferences({
+    this.start,
+    this.end,
+    this.entrances = const {},
+    this.entranceOptions = const {},
+    this.visualAlignment = false,
+  });
 
   final MapPixel? start, end;
   final Map<String, MapPixel> entrances;
+  final Map<String, List<EntranceReference>> entranceOptions;
+  final bool visualAlignment;
+
+  List<EntranceReference> optionsFor(String roomId) =>
+      entranceOptions[roomId] ??
+      [if (entrances[roomId] case final point?) EntranceReference(svg: point)];
+}
+
+final class EntranceReference {
+  const EntranceReference({
+    required this.svg,
+    this.doorId,
+    this.transverseVerified = false,
+    this.accessOnly = false,
+  });
+
+  final MapPixel svg;
+  final String? doorId;
+  final bool transverseVerified;
+  final bool accessOnly;
+}
+
+/// A confirmed threshold and its optional validated access along the corridor.
+final class DestinationEntranceConfig {
+  const DestinationEntranceConfig({
+    required this.reference,
+    this.accessMetres,
+    this.transverseEnd,
+  });
+
+  final EntranceReference reference;
+  final double? accessMetres;
+  final SitePoint? transverseEnd;
 }
 
 /// Measured positions in the original SVG coordinate space.
@@ -58,6 +99,7 @@ final class FloorPlanGeometry {
     required this.walls,
     required this.openings,
     required this.suggestedOpenings,
+    this.corridorSuggestion,
   });
 
   final String jsonAsset;
@@ -67,6 +109,8 @@ final class FloorPlanGeometry {
   final List<List<MapPixel>> wallPolygons, doorLeafPolygons;
   final Map<String, MapSegment> walls, openings;
   final Map<String, String> suggestedOpenings;
+  final ({MapSegment overlap, double shorterWallMm, double longerWallMm})?
+  corridorSuggestion;
 }
 
 MapPixel segmentMidpoint(MapSegment segment) => (
@@ -82,7 +126,10 @@ final class MapConfig {
     required this.originPixels,
     required this.pixelsPerMeter,
     required this.rotationRadians,
-  }) : _cosRotation = math.cos(rotationRadians),
+    double? longitudinalPixelsPerMeter,
+  }) : longitudinalPixelsPerMeter =
+           longitudinalPixelsPerMeter ?? pixelsPerMeter,
+       _cosRotation = math.cos(rotationRadians),
        _sinRotation = math.sin(rotationRadians);
 
   final String asset;
@@ -90,6 +137,7 @@ final class MapConfig {
   final double heightPixels;
   final MapPixel originPixels;
   final double pixelsPerMeter;
+  final double longitudinalPixelsPerMeter;
   final double rotationRadians;
   final double _cosRotation;
   final double _sinRotation;
@@ -97,11 +145,22 @@ final class MapConfig {
   MapPixel pixelAt(SitePoint point) => (
     x:
         originPixels.x +
-        pixelsPerMeter * (point.x * _cosRotation - point.y * _sinRotation),
+        longitudinalPixelsPerMeter * point.x * _cosRotation -
+        pixelsPerMeter * point.y * _sinRotation,
     y:
         originPixels.y -
-        pixelsPerMeter * (point.x * _sinRotation + point.y * _cosRotation),
+        longitudinalPixelsPerMeter * point.x * _sinRotation -
+        pixelsPerMeter * point.y * _cosRotation,
   );
+
+  SitePoint siteAt(MapPixel pixel) {
+    final x = pixel.x - originPixels.x;
+    final y = originPixels.y - pixel.y;
+    return (
+      x: (x * _cosRotation + y * _sinRotation) / longitudinalPixelsPerMeter,
+      y: (y * _cosRotation - x * _sinRotation) / pixelsPerMeter,
+    );
+  }
 
   bool contains(SitePoint point) {
     final pixel = pixelAt(point);
@@ -121,6 +180,10 @@ final class DestinationConfig {
     required this.distanceMeters,
     this.outlineSvg = const [],
     this.entranceSvg,
+    this.aliases = const [],
+    this.enabled = true,
+    this.entrances = const [],
+    this.provisionalDoorId,
   });
 
   final String id;
@@ -128,6 +191,10 @@ final class DestinationConfig {
   final double? distanceMeters;
   final List<MapPixel> outlineSvg;
   final MapPixel? entranceSvg;
+  final List<String> aliases;
+  final bool enabled;
+  final List<DestinationEntranceConfig> entrances;
+  final String? provisionalDoorId;
 }
 
 final class BeaconConfig {

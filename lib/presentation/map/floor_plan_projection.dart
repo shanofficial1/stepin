@@ -31,7 +31,15 @@ final class FloorPlanProjection {
   late final double _cos = math.cos(rotation), _sin = math.sin(rotation);
   MapConfig get map => site.map;
   double get lengthMeters => site.corridor.lengthMeters;
-  Rect get corridorBounds => Rect.fromLTRB(0, 0, 0, lengthMeters);
+  Offset sceneAtDistance(double metres) {
+    final scale = site.hasCorridorAlignment
+        ? map.longitudinalPixelsPerMeter / map.pixelsPerMeter
+        : 1.0;
+    return Offset(0, metres * scale);
+  }
+
+  Rect get corridorBounds =>
+      Rect.fromPoints(sceneAtDistance(0), sceneAtDistance(lengthMeters));
   SvgViewBox get _box =>
       site.floorPlan?.viewBox ??
       (x: 0, y: 0, width: map.widthPixels, height: map.heightPixels);

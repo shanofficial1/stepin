@@ -15,6 +15,7 @@ internal class MotionTrialFiles(private val activity: Activity, messenger: Binar
     private val directory = File(activity.noBackupFilesDir, "motion_trials")
     private val pdrDirectory = File(activity.noBackupFilesDir, "pdr_trials")
     private val fusionDirectory = File(activity.noBackupFilesDir, "fusion_trials")
+    private val stepDirectory = File(activity.noBackupFilesDir, "step_trials")
     private val worker = Executors.newSingleThreadExecutor()
     private var export: Export? = null
 
@@ -24,10 +25,12 @@ internal class MotionTrialFiles(private val activity: Activity, messenger: Binar
                 "directory" -> result.success(directory.absolutePath)
                 "pdrDirectory" -> result.success(pdrDirectory.absolutePath)
                 "fusionDirectory" -> result.success(fusionDirectory.absolutePath)
-                "export", "exportPdr", "exportFusion" -> {
+                "stepDirectory" -> result.success(stepDirectory.absolutePath)
+                "export", "exportPdr", "exportFusion", "exportStep" -> {
                     val (source, pattern) = when (call.method) {
                         "exportPdr" -> pdrDirectory to PDR_FILE_NAME
                         "exportFusion" -> fusionDirectory to FUSION_FILE_NAME
+                        "exportStep" -> stepDirectory to STEP_FILE_NAME
                         else -> directory to FILE_NAME
                     }
                     val csv = call.method != "export"
@@ -100,5 +103,6 @@ internal class MotionTrialFiles(private val activity: Activity, messenger: Binar
         val FILE_NAME = Regex("motion-\\d{16,20}-[0-9a-f]{8}\\.jsonl")
         val PDR_FILE_NAME = Regex("pdr-\\d{16,20}-[0-9a-f]{8}\\.csv")
         val FUSION_FILE_NAME = Regex("fusion-\\d{16,20}-[0-9a-f]{8}\\.csv")
+        val STEP_FILE_NAME = Regex("step-\\d{16,20}-[0-9a-f]{8}\\.csv")
     }
 }

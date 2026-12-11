@@ -29,6 +29,7 @@ StepFixture walking(
   String label,
   List<int> periods, {
   double horizontal = 0.6,
+  double vertical = 2.8,
   double rotation = 0.25,
   bool duplicate = false,
   bool missingGyro = false,
@@ -41,7 +42,7 @@ StepFixture walking(
     pulses.add((
       start: next,
       span: period,
-      vertical: 2.8,
+      vertical: vertical,
       horizontal: horizontal,
       gyro: rotation,
     ));

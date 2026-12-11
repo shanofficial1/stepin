@@ -126,6 +126,7 @@ final class SensorFusionService {
   double? get posteriorVariance => _position == null ? null : _variance;
   int? get timestampNanos => _stateTime;
   int? get lastDisplayNanos => _displayTime;
+  int? get lastTrustedRadioNanos => _lastGoodRadio;
   List<double> get alternatives => [
     for (final branch in _branches) branch.metres,
   ];

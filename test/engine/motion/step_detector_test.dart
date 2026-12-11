@@ -72,6 +72,144 @@ void main() {
     });
   }
 
+  test('rev 2 rejects weak mixed-axis handling and rotation with wrist translation', () {
+    final cases = [
+      (
+        walking(
+          'repeated gentle shake',
+          [610, 620, 600],
+          vertical: 1.26,
+          horizontal: 0.80,
+        ),
+        StepReason.weakTranslation,
+      ),
+      (
+        walking(
+          'small stationary wrist rotation',
+          [640, 600],
+          vertical: 1.60,
+          horizontal: 1.05,
+          rotation: 1.4,
+        ),
+        StepReason.rotationDominant,
+      ),
+    ];
+    for (final (profile, reason) in cases) {
+      final handling = StepFixture(profile.name, profile.frames, const []);
+      final (baseline, before) = _replay(
+        handling,
+        config: const StepDetectorConfig(enableHandlingValidation: false),
+      );
+      expect(baseline.acceptedCount, greaterThan(0), reason: _reasons(before));
+      final (improved, after) = _replay(handling);
+      expect(improved.acceptedCount, 0, reason: _reasons(after));
+      expect(
+        after.any((event) => event.reason == reason),
+        isTrue,
+        reason: _reasons(after),
+      );
+      expect(improved.detectedCount, improved.rejectedCount);
+      expect(improved.pendingCount, 0);
+      expect(
+        after.map((event) => event.candidateId).toSet(),
+        hasLength(after.length),
+      );
+    }
+  });
+
+  test('retains light isolated steps without mandatory periodicity', () {
+    final profile = walking(
+      'light isolated step',
+      [660],
+      vertical: 1.45,
+      horizontal: 0.15,
+    );
+    final (detector, events) = _replay(profile);
+    expect(detector.acceptedCount, 1, reason: _reasons(events));
+  });
+
+  test('rejects tremor-like oscillations and excessive vertical energy', () {
+    final tremor = walking(
+      'tremor',
+      List.filled(22, 120),
+      vertical: 1.5,
+      horizontal: 1.4,
+      rotation: 1.7,
+    );
+    final violent = walking(
+      'large vertical shake',
+      [600, 620],
+      vertical: 18,
+      horizontal: 2.4,
+      rotation: 5,
+    );
+    for (final profile in [tremor, violent]) {
+      final (detector, events) = _replay(profile);
+      expect(detector.acceptedCount, 0, reason: _reasons(events));
+      expect(detector.rejectedCount, greaterThan(0));
+    }
+    expect(
+      _replay(violent).$2.map((event) => event.reason),
+      contains(StepReason.accelerationEnergy),
+    );
+  });
+
+  for (final axis in [
+    (x: 1.0, y: 0.0, z: 0.0),
+    (x: 0.0, y: 1.0, z: 0.0),
+    (x: 0.0, y: 0.0, z: 1.0),
+    (x: 0.6, y: 0.0, z: 0.8),
+  ]) {
+    test(
+      'projects lagged orientation using causal gyro for stationary axis $axis',
+      () {
+        final session = StepMotionSession(
+          accelerationSensor: MotionSensor.accelerometer,
+        );
+        const g = MotionProcessor.gravityMetersPerSecondSquared;
+        const omega = 4.0;
+        for (var i = 1; i <= 100; i++) {
+          final time = i * 20000000;
+          final t = time * 1e-9;
+          final half = omega * (t - 0.02) / 2;
+          session.add(
+            MotionSample(MotionSensor.rotationVector, time - 20000000, [
+              axis.x * math.sin(half),
+              axis.y * math.sin(half),
+              axis.z * math.sin(half),
+              math.cos(half),
+            ]),
+          );
+          session.add(
+            MotionSample(MotionSensor.gyroscope, time, [
+              axis.x * omega,
+              axis.y * omega,
+              axis.z * omega,
+            ]),
+          );
+          final angle = omega * t;
+          final c = math.cos(angle), s = math.sin(angle);
+          session.add(
+            MotionSample(MotionSensor.accelerometer, time, [
+              g * (axis.x * axis.z * (1 - c) - axis.y * s),
+              g * (axis.y * axis.z * (1 - c) + axis.x * s),
+              g * (c + axis.z * axis.z * (1 - c)),
+            ]),
+            onFrame: (frame) {
+              expect(frame.aligned.gyroProjected, isTrue);
+              expect(frame.aligned.worldLinear!.z, closeTo(0, 1e-10));
+              expect(
+                frame.aligned.horizontalMetersPerSecondSquared,
+                closeTo(0, 1e-10),
+              );
+            },
+          );
+        }
+        expect(session.detector.detectedCount, 0);
+      },
+    );
+  }
+
   test('orientation cancels gravity while the phone rotates and tilts', () {
     final motion = StepMotionSession(
       accelerationSensor: MotionSensor.accelerometer,

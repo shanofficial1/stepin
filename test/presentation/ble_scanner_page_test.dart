@@ -73,7 +73,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       final floor = find.byKey(const Key('floor-plan-layer'));
-      final marker = find.byKey(const Key('position-and-route-layer'));
+      final marker = find.byKey(const Key('user-position-layer'));
       final floorPainter = tester.widget<CustomPaint>(floor).painter;
       final markerPainter = tester.widget<CustomPaint>(marker).painter;
       scanner.stream.add(

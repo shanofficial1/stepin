@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'motion_processor.dart';
 import 'step_detector_config.dart';
 
 enum StepMotionState { unavailable, stationary, candidate, walking, handling }
@@ -18,6 +19,9 @@ enum StepReason {
   offAxisMotion,
   handlingMotion,
   duplicateImpact,
+  weakTranslation,
+  rotationDominant,
+  irregularWaveform,
 }
 
 class StepDecision {
@@ -33,6 +37,17 @@ class StepDecision {
     required this.gyroscopeEnergy,
     required this.threshold,
     this.horizontalRms,
+    this.candidateId = 0,
+    this.startNanos,
+    this.peak,
+    this.valley,
+    this.verticalEnergy,
+    this.horizontalEnergy,
+    this.angularSweep,
+    this.orientationChange,
+    this.rotationCoupling,
+    this.waveformVariation,
+    this.rotationDetected = false,
   });
 
   final StepOutcome outcome;
@@ -48,6 +63,16 @@ class StepDecision {
   /// Time-weighted mean squared angular speed in (rad/s)², when observed.
   final double? gyroscopeEnergy;
   final double threshold;
+  final int candidateId;
+  final int? startNanos;
+  final double? peak, valley, verticalEnergy, horizontalEnergy;
+  final double? angularSweep,
+      orientationChange,
+      rotationCoupling,
+      waveformVariation;
+  final bool rotationDetected;
+
+  int get latencyNanos => decisionNanos - timestampNanos;
 }
 
 /// A causal peak-valley detector. One instance owns one uninterrupted stream.
@@ -68,10 +93,16 @@ class StepDetector {
   int? _lastStep;
   int _accepted = 0;
   int _rejected = 0;
+  int _detected = 0;
   StepDecision? _latest;
 
   int get acceptedCount => _accepted;
   int get rejectedCount => _rejected;
+  int get detectedCount => _detected;
+  int get pendingCount => _cycle == null ? 0 : 1;
+  int? get pendingId => _cycle?.id;
+  double? get filteredAcceleration =>
+      _lastUsable == null ? null : _filtered - _baseline;
   StepDecision? get latest => _latest;
 
   /// Aligned acceleration has been considered through this time without an
@@ -118,6 +149,7 @@ class StepDetector {
     required double? vertical,
     required double? horizontal,
     double? angularSpeedSquared,
+    RotationQuaternion? orientation,
   }) {
     final previous = _lastInput;
     if (timestampNanos < 0 ||
@@ -177,7 +209,7 @@ class StepDetector {
     }
     if (excursion >= threshold * config.onsetFraction) {
       _lastExcursion = timestampNanos;
-      _cycle ??= _Cycle(timestampNanos, threshold);
+      _cycle ??= _Cycle(++_detected, timestampNanos, threshold);
     }
     final cycle = _cycle;
     if (cycle == null) return null;
@@ -188,6 +220,7 @@ class StepDetector {
       horizontal,
       validGyro,
       config.onsetFraction,
+      orientation,
     );
     if (timestampNanos - cycle.start > config.maximumCycleNanos) {
       return _resolve(timestampNanos, StepReason.duration);
@@ -229,12 +262,10 @@ class StepDetector {
         cycle.verticalEnergy / (cycle.verticalEnergy + cycle.horizontalEnergy);
     final interval = _lastStep == null ? null : cycle.peakTime - _lastStep!;
     final gyro = cycle.gyroscopeEnergy;
-    final hasGyro =
-        gyro != null &&
-        cycle.gyroTime >= cycle.integratedTime * config.gyroscopeCoverage;
+    final hasGyro = _hasGyro(cycle);
     final rotation = hasGyro
         ? _fraction(
-            math.sqrt(gyro),
+            math.sqrt(gyro!),
             config.rotationRmsStart,
             config.rotationRmsHigh,
           )
@@ -286,6 +317,24 @@ class StepDetector {
     if (share < config.minimumVerticalEnergyShare) {
       return _resolve(time, StepReason.offAxisMotion);
     }
+    if (config.enableHandlingValidation) {
+      final rotating = _rotationDetected(cycle);
+      final coupled =
+          _hasGyro(cycle) &&
+          (cycle.rotationCoupling ?? 0) >= config.rotationCouplingThreshold;
+      if (rotating &&
+          rms < config.maximumRotationDominantRms &&
+          (share < config.rotationAmbiguousVerticalShare || coupled)) {
+        return _resolve(time, StepReason.rotationDominant, confidence);
+      }
+      if (rms < config.weakTranslationRms &&
+          share < config.weakTranslationShare) {
+        return _resolve(time, StepReason.weakTranslation, confidence);
+      }
+      if (cycle.waveformVariation > config.maximumWaveformVariation) {
+        return _resolve(time, StepReason.irregularWaveform, confidence);
+      }
+    }
     if (confidence < config.minimumConfidence) {
       return _resolve(time, StepReason.handlingMotion, confidence);
     }
@@ -332,20 +381,42 @@ class StepDetector {
       horizontalRms: math.sqrt(cycle.horizontalEnergy / cycle.integratedTime),
       gyroscopeEnergy: cycle.gyroscopeEnergy,
       threshold: cycle.threshold,
+      candidateId: cycle.id,
+      startNanos: cycle.start,
+      peak: cycle.peak,
+      valley: cycle.valley,
+      verticalEnergy: cycle.verticalEnergy * 1e-9,
+      horizontalEnergy: cycle.horizontalEnergy * 1e-9,
+      angularSweep: cycle.gyroTime == 0 ? null : cycle.angularSweep * 1e-9,
+      orientationChange: cycle.orientationChange,
+      rotationCoupling: cycle.rotationCoupling,
+      waveformVariation: cycle.waveformVariation,
+      rotationDetected: _rotationDetected(cycle),
     );
   }
+
+  bool _hasGyro(_Cycle cycle) =>
+      cycle.gyroTime > 0 &&
+      cycle.gyroTime >= cycle.integratedTime * config.gyroscopeCoverage;
+
+  bool _rotationDetected(_Cycle cycle) =>
+      (_hasGyro(cycle) &&
+          cycle.angularSweep * 1e-9 >= config.minimumRotationSweepRadians &&
+          math.sqrt(cycle.gyroscopeEnergy!) >= config.minimumRotationRms) ||
+      (cycle.orientationChange ?? 0) >= config.minimumRotationSweepRadians;
 
   double _adapt(double? prior, double next) =>
       prior == null ? next : prior + config.adaptationGain * (next - prior);
 }
 
 class _Cycle {
-  _Cycle(this.start, this.threshold)
+  _Cycle(this.id, this.start, this.threshold)
     : last = start,
       valleyTime = start,
       peakTime = start;
 
   final int start;
+  final int id;
   final double threshold;
   int last;
   int valleyTime;
@@ -358,11 +429,35 @@ class _Cycle {
   double verticalEnergy = 0;
   double horizontalEnergy = 0;
   double rotationIntegral = 0;
+  double angularSweep = 0;
+  double _horizontalIntegral = 0;
+  double _coObservedHorizontalEnergy = 0;
+  double _coObservedProduct = 0;
+  double _variation = 0;
+  double? _lastSignal;
+  RotationQuaternion? _firstOrientation;
+  double _minimumOrientationDot = 1;
+  double? get orientationChange =>
+      _firstOrientation == null ? null : 2 * math.acos(_minimumOrientationDot);
 
   double get amplitude => peak - valley;
   double get verticalRms => math.sqrt(verticalEnergy / integratedTime);
   double? get gyroscopeEnergy =>
       gyroTime == 0 ? null : rotationIntegral / gyroTime;
+  double get waveformVariation => amplitude == 0 ? 0 : _variation / amplitude;
+  double? get rotationCoupling {
+    if (gyroTime == 0) return null;
+    final gyroVariance =
+        rotationIntegral - angularSweep * angularSweep / gyroTime;
+    final horizontalVariance =
+        _coObservedHorizontalEnergy -
+        _horizontalIntegral * _horizontalIntegral / gyroTime;
+    if (gyroVariance <= 1e-6 || horizontalVariance <= 1e-6) return null;
+    return ((_coObservedProduct -
+                angularSweep * _horizontalIntegral / gyroTime) /
+            math.sqrt(gyroVariance * horizontalVariance))
+        .clamp(-1.0, 1.0);
+  }
 
   void add(
     int time,
@@ -371,7 +466,23 @@ class _Cycle {
     double horizontal,
     double? gyro,
     double onsetFraction,
+    RotationQuaternion? orientation,
   ) {
+    final priorSignal = _lastSignal;
+    if (priorSignal != null) _variation += (signal - priorSignal).abs();
+    _lastSignal = signal;
+    if (orientation != null) {
+      final first = _firstOrientation ??= orientation;
+      final dot =
+          first.x * orientation.x +
+          first.y * orientation.y +
+          first.z * orientation.z +
+          first.w * orientation.w;
+      _minimumOrientationDot = math.min(
+        _minimumOrientationDot,
+        dot.abs().clamp(0.0, 1.0),
+      );
+    }
     last = time;
     if (signal < valley) {
       valley = signal;
@@ -386,7 +497,12 @@ class _Cycle {
     verticalEnergy += signal * signal * dt;
     horizontalEnergy += horizontal * horizontal * dt;
     if (gyro != null && gyro.isFinite && gyro >= 0) {
+      final speed = math.sqrt(gyro);
       rotationIntegral += gyro * dt;
+      angularSweep += speed * dt;
+      _horizontalIntegral += horizontal * dt;
+      _coObservedHorizontalEnergy += horizontal * horizontal * dt;
+      _coObservedProduct += horizontal * speed * dt;
       gyroTime += dt;
     }
   }
