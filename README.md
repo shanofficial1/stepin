@@ -25,4 +25,5 @@ To launch on a connected Android device, check its ID with `flutter devices` and
 - [Optimization](docs/OPTIMIZATION.md) covers performance budgets and profiling.
 - [Testing](docs/TESTING.md) covers automated cases and field validation.
 - [Progress](docs/PROGRESS.md) records phase status, checks and next steps.
+- [System review](docs/CHATGPT_REVIEW_REPORT.md) covers map setup, the implemented algorithms, diagnostics and physical trial procedures.
 - [Codex workflow](docs/CODEX_WORKFLOW.md) contains phase prompts.

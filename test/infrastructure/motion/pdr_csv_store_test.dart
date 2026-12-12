@@ -2,8 +2,55 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:way/infrastructure/motion/pdr_csv_store.dart';
+import 'package:way/infrastructure/motion/positioning_trace.dart';
 
 void main() {
+  test(
+    'bounded system trace retains exact times, labels and limit reason',
+    () async {
+      final folder = await Directory.systemTemp.createTemp('way-system-csv-');
+      addTearDown(() => folder.delete(recursive: true));
+      const start = 9007199254740993;
+      final trace = PositioningTrace(
+        DateTime.utc(2026, 12, 11),
+        start,
+        rowLimit: 2,
+      );
+      trace.record('imu_raw', start + 20, {'source_value': -3.2});
+      trace.record('step_decision', start + 22, {'candidate_id': 1});
+      trace.record('dropped', start + 23, {});
+      expect(trace.full, isTrue);
+      final trial = trace.finish(
+        DiagnosticCsvKind.fusion,
+        start + 24,
+        'limit',
+        label: '=formula',
+        actualSteps: 0,
+      );
+      trace.record('after_stop', start + 25, {});
+      expect(trial.rows.map((row) => row[1]), [
+        'imu_raw',
+        'step_decision',
+        'metadata',
+        'end',
+      ]);
+      expect(trial.rows.every((row) => row[2] == start), isTrue);
+      final store = DiagnosticCsvStore<DiagnosticCsvTrial>(
+        DiagnosticCsvKind.fusion,
+        directory: () async => folder,
+      );
+      await store.save(trial);
+      final contents = await folder.list().cast<File>().single.then(
+        (file) => file.readAsString(),
+      );
+      expect(
+        contents,
+        contains('2,"imu_raw",9007199254740993,9007199254741013,-3.2'),
+      );
+      expect(contents, contains('"\'=formula",0'));
+      expect(contents, contains('"limit"'));
+    },
+  );
   test(
     'CSV keeps exact monotonic timestamps and prunes old PDR trials',
     () async {

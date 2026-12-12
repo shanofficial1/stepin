@@ -1,5 +1,7 @@
 # Research-to-implementation decision guide
 
+The current gait research trains and evaluates activity and step-event models in a standalone Python pipeline. Revisions 1–4 remain comparison baselines. BLE relocalization, PDR expansion and environment-aware BLE are future experiments. [Current gait study](WAY_ML_GAIT_RECOGNITION_RESEARCH.md)
+
 ## Step detector revision 2
 
 Revision 2 retains causal adaptive peak–valley detection and adds conditional checks for weak mixed-axis translation, wrist-like rotation and unusual variation. The world quaternion can be advanced over a short age gap by multiplying it on the right by the axis-angle increment from the causal body-frame gyro observation. Candidate features include time-weighted angular speed, quaternion excursion, gyro–horizontal Pearson correlation and normalized vertical variation. High rotation alone is compatible with genuine walking. Cadence remains optional.

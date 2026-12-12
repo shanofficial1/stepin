@@ -9,27 +9,68 @@ Created 5 Dec 2026. The Flutter Android foundation is in place. Device and field
 | 3 | RSSI quality/filter and calibration model readers + deterministic replay tests | Done, field tuning pending |
 | 4 | Direct RSSI/range localizers, geometry, baseline ratio | Direct RSSI baseline done, comparisons pending |
 | 5 | IMU orientation/gravity and Motion Test trial recording | Done, device verification pending |
-| 6 | Step detection, false-step validation and Step Test replay | Implemented, field validation pending |
+| 6 | Step detection, false-step validation and Step Test replay | Revision 2 failed phone field acceptance. Experimental Revisions 3 and 4 are available in diagnostics. Independent validation is pending |
 | 7 | Adaptive step length, corridor movement direction and PDR diagnostics | Implemented, field validation pending |
 | 8 | Adaptive corridor fusion, jump recovery and fused map marker | Implemented, field validation pending |
 | 8 integration | Original first-floor map, configurable ESP32 deployment and coordinate inspector | Implemented, surveyed map placement and field validation pending |
 | 9 | Indoor navigation and destination guidance | Implemented, pending surveyed alignment and field validation |
 | 10 | Diagnostic recording/export and integration tests | Implemented for production System Test and isolated Step Test. Android trial validation pending |
-| 11 | Real-device profiling, calibration & field experiments, tuning | Pending |
+| 11 | Real-device profiling, calibration & field experiments, tuning | Both Android corpora replayed across four revisions. Independent footfall-labelled trials and handset profiling are pending |
 | Later | Position snapshot and restoration | Pending |
 
 ## Open inputs
 - Confirm B1 and B3 centreline references and verified room access points in the visual inspector. Supply surveyed corridor coverage, beacon lateral offsets, installation heights and independently validated fits for the test phones.
-- Real IMU/BLE ground truth. Hardware cannot be simulated as evidence.
+- Independent raw phone recordings with footfall timestamps and position ground truth. The two existing corpora supply activity counts and detector traces, including ten protocol-inferred counts in the newer corpus.
 - Verified ESP32 advertisement identifiers and access to a pre-Android 12 phone for permission testing.
 - Exact tolerance/coverage and device performance acceptance criteria after field results.
+
+## Multi-task gait research for 12 Dec 2026
+
+- Added causal gravity projection, wrist-regression and spectral cues to the shared dilated CNN under `research/gait/`. Independent step, walking and handling heads use public contact references, auxiliary UCI activity supervision and six verified zero-step WAY trials. Production remains on Revision 2.
+- On the matched 20-trial WAY holdout, the hybrid emitted 75 counts across moving trials with 84 expected, including six during shaking gait, 11 during rotating gait and two in the two-step trial. It missed both singles and emitted 98 stationary false steps. Revision 4 had one stationary false count and the lowest absolute count error at 17. The mixture-free ablation recorded two stationary false events and missed both mixed-motion walks at its validation-selected cutoff.
+- The hybrid achieved .851 and .772 reference-event F1 on held-out CiTIUS handheld and expanded samples and .832 on two independent Oxford shoe-reference trials. Soft posture excluded zero windows and left WAY outcomes unchanged. Weight-only int8 produced a 17,073-byte file without establishing Android inference cost.
+- All 15 Python tests and all 220 Flutter tests passed. Flutter analysis found no issues and the debug APK built. The next experiment needs synchronized WAY foot-contact references from fresh people, phones and reserved whole trials, with matched isolated and concurrent handling conditions. [Detailed results](WAY_ML_GAIT_RECOGNITION_RESEARCH.md#follow-up--multi-task-motion-and-physical-features) [Collection protocol](WAY_GAIT_FOOTFALL_PROTOCOL.md)
+
+## Gait transfer and hard-negative follow-up for 11 Dec 2026
+
+- Reproduced the frozen TCN and audited raw acquisition, SI units, preprocessing, orientation and confidence. A matched orientation-estimator swap left the stationary false-count problem essentially unchanged.
+- Mined negative windows from six original manually verified zero-step WAY captures. Preserved the newer trials and original walking trials outside training. Compared five offline models on a common holdout. The hard-negative TCN reduced stationary false counts from 29 to 3. Both context heads reached zero while suppressing walking. The learned R4-feature score had the lowest experimental count error at 42, versus 17 for existing R4.
+- Measured posture coverage and isolated-reference boundary effects. No adaptation passed the WAY rotating-walk trial. The original Cambridge repository returned HTTP 503 again. Next obtain independent positive WAY contact times for isolated, slow and mixed-motion trials. [Follow-up results and reproduction](WAY_ML_GAIT_RECOGNITION_RESEARCH.md#follow-up--hard-negatives-and-handling-aware-event-scores)
+
+## Machine-learning gait research for 11 Dec 2026
+
+- Added a research-only Python pipeline in `research/gait/` with separate activity and causal step-event heads, offline data adapters, held-out participant splits and tests. The Flutter detector, positioning, navigation and calibration paths are unchanged.
+- Ran the UCI activity benchmark and the 38-recording hand-held and 142-recording expanded CiTIUS studies. The dilated CNN had the strongest held-out CiTIUS event F1 at .858 hand-held and .814 across placements. WAY replay showed a stationary false-step and isolated-step transfer gap. Production stays on Revision 2.
+- Evaluated all 26 WAY exports and native references. Cambridge's public archive endpoint was unavailable during the run. The next ML validation needs that archive and newly annotated independent WAY foot contacts across hands, phones and handling conditions.
+- Eight Python tests passed. `flutter analyze` found no issues and all 220 Flutter tests passed with both WAY corpora enabled. [Full research report and future BLE studies](WAY_ML_GAIT_RECOGNITION_RESEARCH.md)
+
+## Experimental Revision 4 step replay for 11 Dec 2026
+
+- Reproduced the archived decisions on the 17 newer Android recordings. The test excludes byte-identical copies and preserves the original trial metadata. Seven newer trial counts are recorded and ten are inferred from the protocol.
+- Added a causal wrist-compensated pulse detector with rolling context. Revision 4 produced one stationary false count and 73 total walking counts against 73 expected in the newer development set. The sum of absolute errors was 11. The older transfer set yielded five false accepts and greater walking overcount than Revision 3. Keep Revision 2 in production while independent validation is pending.
+- Step Test and System Test offer Revision 4 diagnostics. Step Test can save an explicit zero and edit independent count and footfall times after capture. The report contains the source changes, per-trial figures, replay settings and limits.
+- `dart format` succeeded, `flutter analyze` found no issues, `flutter test` passed 220 tests with both corpora enabled, and `flutter build apk --debug` produced `build/app/outputs/flutter-apk/app-debug.apk`. Next collect independent timestamped footfalls for isolated, slow and mixed-motion steps and profile the debug-to-production path separately. [Revision 4 report](STEP_DETECTION_REVISION_4_REPORT.md)
+
+## Experimental Revision 3 step replay for 11 Dec 2026
+
+- Reproduced the archived Revision 1 and 2 decisions from all nine Android JSONL files and 22,004 raw readings. Revision 3 reduced zero-step false accepts from 67 to 5 on this corpus, counted the isolated step and returned six on each five-step backward and sideways trial.
+- Added a wrist-motion regression classifier to the shared detector session. Step Test can run Revision 3 in live comparison and replay. System Test can preview and record it on the same IMU stream. Revision 2 still supplies production PDR and fusion.
+- `dart format` succeeded. `flutter analyze` found no issues, `flutter test` passed all 212 tests with both Android replay suites enabled, and `flutter build apk --debug` produced `build/app/outputs/flutter-apk/app-debug.apk`. Android handset profiling and independent acceptance remain pending. [Source changes, thresholds, corpus and next field trials](STEP_DETECTION_REVISION_3_REPORT.md)
+
+## Revision 2 field failure investigation for 11 Dec 2026
+
+- Shan reported 3/15 physical cases passing, 14 stationary false accepts and 12 counts for 63 actual walking steps. X/Y/Z rotation passed. Single/two steps and backward/sideways walking failed completely. The production detector remains the same for controlled investigation.
+- Step Test now shows the source-to-decision funnel and all applicable completed-cycle validation failures. It has a countdown, standard activity labels, manual count/optional footfall timing and raw JSONL and comparison CSV export. The custom profiles run on one shared IMU input and can be rerun on saved Android recordings with a single-feature ablation. Android native references are opt-in live foreground sensors with permission and separate counter/event semantics.
+- The changes are in `lib/engine/motion/`, `lib/app/step_*dart`, `lib/presentation/developer/step_test_page.dart`, the motion adapters/storage and Android `NativeStepReferences.kt`. No BLE, PDR, sensor fusion, navigation or map behavior was changed in this investigation.
+- Flutter 3.47.5 and Dart 3.13.4. `dart format` succeeded. `flutter analyze` exited 0 with no issues. `flutter test` exited 0 with 205 passed and one optional device-recording replay skipped because no physical JSONL files were supplied. `flutter build apk --debug` exited 0 in 8.6 s of final Gradle assembly. The APK is `build/app/outputs/flutter-apk/app-debug.apk`. Its manifest declares the Android step reference permission. No Android target was connected to validate live reference capture.
+- Next action is to record the failed conditions with timestamped ground truth and compare the same input across revisions and ablations. Keep the successful rotation trials as controls. See [STEP_DETECTION_FIELD_FAILURE_REPORT.md](STEP_DETECTION_FIELD_FAILURE_REPORT.md).
 
 ## Integrated map, motion and diagnostics review for 11 Dec 2026
 
 - Derived a preview from the unique corridor wall pair in `assets/maps/map.json`. The original side-wall spans are 18.389 m and 20.143 m. The 18.389 m shared span gives a visual guide. The exact 19.2 m B1/B3 references still need field confirmation. The inspector previews tapped endpoints, interpolates B2, checks walls, saves locally and supports reset. It infers the six supplied door associations from original opening, leaf and room geometry. Actual doorway and access confirmation are explicit user actions.
 - Implemented revision 2 in `lib/engine/motion/` with a causal gyro aid to quaternion alignment, integrated angular sweep, relative pose excursion, gyro–horizontal coupling, waveform variation and conditional weak translation rejection. Retained the existing amplitude bounds, large vertical energy rejection and single-step path. Synthetic matched replays demonstrate the new guard behavior. The reported Android false positives remain pending physical replay and repeat trials.
 - Extended `lib/presentation/developer/step_test_page.dart` and the existing fusion page into **System Test**. `PositioningTrace` logs one production pipeline on the elapsed-time clock behind an opt-in attachment. `FusionController`, `BleScanController` and `PdrService` expose trace values without adding hardware listeners. The local CSV store and Android picker reuse the existing diagnostic workflow. Normal navigation, SVG, calibration assets and pending room outlines are preserved.
-- Flutter 3.47.5 and Dart 3.13.4. After formatting, `flutter analyze` exited 0 with no issues, `flutter test` exited 0 with all 195 tests, and `flutter build apk --debug` exited 0. Gradle reported 50.8 s. The APK is `build/app/outputs/flutter-apk/app-debug.apk`. Targeted integration tests passed 47 cases. The stored synthetic step result is 32 TP, zero FP/FN, median 150 ms and p95 270 ms. The indistinguishable synthetic shake is still accepted and a missing orientation leaves steps unavailable.
+- Flutter 3.47.5 and Dart 3.13.4. After formatting, `flutter analyze` exited 0 with no issues, `flutter test` exited 0 with all 197 tests, and `flutter build apk --debug` exited 0. Gradle reported 15.6 s on the final incremental build. The APK is `build/app/outputs/flutter-apk/app-debug.apk`. Android `aapt` confirmed package `com.way.indoornav.way`, min SDK 24 and target SDK 36. Targeted integration tests passed 47 cases, with a later six-test run for map interaction and CSV. The stored synthetic step result is 32 TP, zero FP/FN, median 150 ms and p95 270 ms. The indistinguishable synthetic shake is still accepted and a missing orientation leaves steps unavailable.
 - No Android device or emulator was attached. Field priorities are to confirm B1/B3 and room entrances, record the stationary failure cases and matched genuine walks, measure position against independent marks, and profile experiment runs on a physical device. The complete investigation, commands, algorithms and runbook are in [CHATGPT_REVIEW_REPORT.md](CHATGPT_REVIEW_REPORT.md).
 
 ## Phase 1 record for 5 Dec 2026

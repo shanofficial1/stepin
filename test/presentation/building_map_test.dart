@@ -249,6 +249,73 @@ void main() {
       expect(changed?.alignmentNotice, contains('19.2 m'));
     },
   );
+
+  testWidgets(
+    'taps both corridor endpoints and can discard or persist a reset',
+    (tester) async {
+      final saved = <SiteConfig>[];
+      final site = await openPlan(
+        tester,
+        (site) => MapCoordinateInspector(
+          site: site,
+          onReferencesChanged: (value) async => saved.add(value),
+        ),
+      );
+      final projection = FloorPlanProjection(site);
+      final camera = CorridorCamera(
+        tester.getSize(planLayer),
+        EdgeInsets.zero,
+        19.2,
+        fitBounds: projection.imageBounds,
+      );
+      Future<void> tapPoint(MapPixel point) async {
+        await tester.tapAt(
+          tester.getTopLeft(planLayer) +
+              camera.screenPoint(
+                projection.sceneAtSvg(point),
+                camera.initialPose,
+              ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> press(String label) async {
+        final button = find.text(label);
+        final scrollable = find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        if (button.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(button, 80, scrollable: scrollable);
+        }
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+      }
+
+      await tapPoint((x: 6150, y: 5100));
+      await press('Use endpoint');
+      expect(saved, isEmpty);
+      await tapPoint((x: 6150, y: 24300));
+      await press('Use endpoint');
+      expect(saved, isEmpty);
+      await press('Save corridor');
+      expect(saved.single.hasCorridorAlignment, isTrue);
+      expect(saved.single.references.start?.y, closeTo(5100, 0.001));
+      expect(saved.single.references.end?.y, closeTo(24300, 0.001));
+      await press('Reset corridor');
+      expect(saved, hasLength(1));
+      await press('Discard preview');
+      expect(saved, hasLength(1));
+      await press('Reset corridor');
+      await press('Save reset');
+      expect(saved.last.hasCorridorAlignment, isFalse);
+      expect(saved.last.references.start, isNull);
+      expect(saved.last.references.end, isNull);
+    },
+  );
 }
 
 Offset _marker(Finder layer) {

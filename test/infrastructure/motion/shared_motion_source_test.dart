@@ -42,6 +42,25 @@ void main() {
     expect(calls, ['listen']);
     expect((first.single as MotionState).startNanos, 1);
     expect((second.single as MotionState).startNanos, 10);
+    await messenger.handlePlatformMessage(
+      channel.name,
+      const StandardMethodCodec().encodeSuccessEnvelope({
+        'kind': 'samples',
+        'session': 1,
+        'clockNanos': 50,
+        'includesArrivalNanos': true,
+        'samples': [
+          ['accelerometer', 21, 26, 0.0, 0.0, 9.8],
+        ],
+      }),
+      (_) {},
+    );
+    final batch = first.last as MotionBatch;
+    expect(second.last, same(batch));
+    expect(batch.samples.single.values, [0.0, 0.0, 9.8]);
+    expect(batch.samples.single.timestampNanos, 21);
+    expect(batch.samples.single.arrivalNanos, 26);
+    expect(batch.samples.single.batchNanos, 50);
     unawaited(a.cancel());
     await tester.pump();
     expect(calls, ['listen']);

@@ -51,52 +51,48 @@ class _MapCoordinateInspectorState extends State<MapCoordinateInspector> {
     final current = _site.references;
     final entrances = Map.of(current.entrances);
     final entranceOptions = Map.of(current.entranceOptions);
-    {
-      final choices = current.optionsFor(_target);
-      final previous = choices.firstOrNull;
-      final doorId = _pick?.geometryId;
-      final opening = _site.floorPlan!.openings[doorId];
-      if (point != null && !accessOnly) {
-        final room = _site.destinations.firstWhere(
-          (room) => room.id == _target,
-        );
-        if (opening != null && room.provisionalDoorId == doorId) {
-          point = segmentMidpoint(opening);
-        } else if (opening != null || !_nearOutline(point, room.outlineSvg)) {
-          _message('Choose a threshold on the selected room boundary.');
-          return;
-        }
+    final choices = current.optionsFor(_target);
+    final previous = choices.firstOrNull;
+    final doorId = _pick?.geometryId;
+    final opening = _site.floorPlan!.openings[doorId];
+    if (point != null && !accessOnly) {
+      final room = _site.destinations.firstWhere((room) => room.id == _target);
+      if (opening != null && room.provisionalDoorId == doorId) {
+        point = segmentMidpoint(opening);
+      } else if (opening != null || !_nearOutline(point, room.outlineSvg)) {
+        _message('Choose a threshold on the selected room boundary.');
+        return;
       }
-      final unchanged =
-          previous?.svg == point && previous?.accessOnly == accessOnly;
-      final updated = point == null
-          ? null
-          : EntranceReference(
-              svg: point,
-              doorId: !accessOnly && opening != null
-                  ? doorId
-                  : (unchanged ? previous?.doorId : null),
-              transverseVerified:
-                  unchanged && (previous?.transverseVerified ?? false),
-              accessOnly: accessOnly,
-            );
-      final options = [
-        ?updated,
-        ...choices
-            .skip(1)
-            .where(
-              (option) =>
-                  option.svg != updated?.svg &&
-                  (updated?.doorId == null || option.doorId != updated!.doorId),
-            ),
-      ];
-      if (options.isEmpty) {
-        entrances.remove(_target);
-        entranceOptions.remove(_target);
-      } else {
-        entrances[_target] = options.first.svg;
-        entranceOptions[_target] = List.unmodifiable(options);
-      }
+    }
+    final unchanged =
+        previous?.svg == point && previous?.accessOnly == accessOnly;
+    final updated = point == null
+        ? null
+        : EntranceReference(
+            svg: point,
+            doorId: !accessOnly && opening != null
+                ? doorId
+                : (unchanged ? previous?.doorId : null),
+            transverseVerified:
+                unchanged && (previous?.transverseVerified ?? false),
+            accessOnly: accessOnly,
+          );
+    final options = [
+      ?updated,
+      ...choices
+          .skip(1)
+          .where(
+            (option) =>
+                option.svg != updated?.svg &&
+                (updated?.doorId == null || option.doorId != updated!.doorId),
+          ),
+    ];
+    if (options.isEmpty) {
+      entrances.remove(_target);
+      entranceOptions.remove(_target);
+    } else {
+      entrances[_target] = options.first.svg;
+      entranceOptions[_target] = List.unmodifiable(options);
     }
     final references = FloorPlanReferences(
       start: current.start,

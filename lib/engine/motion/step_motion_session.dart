@@ -10,6 +10,8 @@ typedef ProcessedMotionFrame = ({
   VerticalAcceleration aligned,
   double? filtered,
   int? candidateId,
+  double threshold,
+  StepInputStage? inputStage,
 });
 
 /// The same causal sensor alignment feeds a live trial and a saved recording.
@@ -17,13 +19,30 @@ class StepMotionSession {
   StepMotionSession({
     required this.accelerationSensor,
     StepDetectorConfig config = const StepDetectorConfig(),
-  }) : detector = StepDetector(config: config),
+    bool collectDiagnostics = false,
+    StepAblation? ablation,
+    this.legacyHorizontalProjection = false,
+    bool experimentalRevision3 = false,
+    bool experimentalRevision4 = false,
+    Revision4CandidateSignal revision4Signal =
+        Revision4CandidateSignal.compensatedVertical,
+  }) : detector = StepDetector(
+         config: config,
+         collectDiagnostics: collectDiagnostics,
+         ablation: ablation,
+         experimentalRevision3: experimentalRevision3,
+         experimentalRevision4: experimentalRevision4,
+         revision4Signal: revision4Signal,
+       ),
        _motion = MotionProcessor(
-         maxOrientationAgeNanos: config.orientationAgeNanos,
+         maxOrientationAgeNanos: ablation == StepAblation.sensorAge
+             ? config.orientationAgeNanos * 2
+             : config.orientationAgeNanos,
        );
 
   final MotionSensor? accelerationSensor;
   final StepDetector detector;
+  final bool legacyHorizontalProjection;
   final MotionProcessor _motion;
   final _gyroscope = ListQueue<MotionSample>();
   static const _gyroHistoryLimit = 64;
@@ -48,7 +67,11 @@ class StepMotionSession {
       _gyroscope.addLast(sample);
     }
     if (kind != accelerationSensor) return null;
-    final oldest = time - detector.config.gyroscopeAgeNanos;
+    final ablation = detector.ablation;
+    final oldest =
+        time -
+        detector.config.gyroscopeAgeNanos *
+            (ablation == StepAblation.sensorAge ? 2 : 1);
     while (_gyroscope.isNotEmpty && _gyroscope.first.timestampNanos < oldest) {
       _gyroscope.removeFirst();
     }
@@ -63,9 +86,14 @@ class StepMotionSession {
     final acceleration = _motion.verticalAcceleration(
       sample,
       gyroscope: gyro,
-      maximumProjectionNanos: detector.config.gyroProjectionAgeNanos,
+      maximumProjectionNanos: ablation == StepAblation.gyroPropagation
+          ? 0
+          : detector.config.gyroProjectionAgeNanos,
+      legacyHorizontalProjection: legacyHorizontalProjection,
     );
     final v = gyro?.values;
+    final experimental =
+        detector.experimentalRevision3 || detector.experimentalRevision4;
     final decision = detector.add(
       time,
       vertical: acceleration.metersPerSecondSquared,
@@ -74,6 +102,10 @@ class StepMotionSession {
           ? null
           : v[0] * v[0] + v[1] * v[1] + v[2] * v[2],
       orientation: acceleration.rotation,
+      gyroscope: experimental ? gyro : null,
+      deviceLinear: experimental
+          ? _deviceLinear(sample, acceleration.rotation)
+          : null,
     );
     onFrame?.call((
       acceleration: sample,
@@ -81,7 +113,24 @@ class StepMotionSession {
       aligned: acceleration,
       filtered: detector.filteredAcceleration,
       candidateId: decision?.candidateId ?? detector.pendingId,
+      threshold: decision?.threshold ?? detector.adaptiveThreshold,
+      inputStage: detector.inputStage,
     ));
     return decision;
+  }
+
+  Vector3? _deviceLinear(MotionSample sample, RotationQuaternion? rotation) {
+    if (rotation == null) return null;
+    final values = sample.values;
+    if (sample.sensor == MotionSensor.linearAcceleration) {
+      return (x: values[0], y: values[1], z: values[2]);
+    }
+    final (x: x, y: y, z: z, w: w) = rotation;
+    const g = MotionProcessor.gravityMetersPerSecondSquared;
+    return (
+      x: values[0] - 2 * (x * z - y * w) * g,
+      y: values[1] - 2 * (y * z + x * w) * g,
+      z: values[2] - (1 - 2 * (x * x + y * y)) * g,
+    );
   }
 }

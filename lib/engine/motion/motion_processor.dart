@@ -9,11 +9,20 @@ enum MotionSensor {
 }
 
 class MotionSample {
-  const MotionSample(this.sensor, this.timestampNanos, this.values);
+  const MotionSample(
+    this.sensor,
+    this.timestampNanos,
+    this.values, {
+    this.arrivalNanos,
+    this.batchNanos,
+  });
 
   final MotionSensor sensor;
   final int timestampNanos;
   final List<double> values;
+
+  /// Android elapsed time at callback entry, when supplied by the adapter.
+  final int? arrivalNanos, batchNanos;
 
   bool get isValid {
     if (timestampNanos < 0 || values.any((value) => !value.isFinite)) {
@@ -104,6 +113,7 @@ class MotionProcessor {
     MotionSample acceleration, {
     MotionSample? gyroscope,
     int maximumProjectionNanos = 0,
+    bool legacyHorizontalProjection = false,
   }) {
     assert(
       acceleration.sensor == MotionSensor.accelerometer ||
@@ -149,6 +159,8 @@ class MotionProcessor {
     );
     var projected = false;
     if (gyroscope != null &&
+        gyroscope.sensor == MotionSensor.gyroscope &&
+        gyroscope.values.length == 3 &&
         age > 0 &&
         age <= maximumProjectionNanos &&
         gyroscope.timestampNanos >= orientation.timestampNanos &&
@@ -181,13 +193,13 @@ class MotionProcessor {
         2 * (x * y + z * scalar) * a[0] +
         (1 - 2 * (x * x + z * z)) * a[1] +
         2 * (y * z - x * scalar) * a[2];
-    final worldZ =
+    final worldUp =
         2 * (x * z - y * scalar) * a[0] +
         2 * (y * z + x * scalar) * a[1] +
-        (1 - 2 * (x * x + y * y)) * a[2] -
-        (acceleration.sensor == MotionSensor.accelerometer
-            ? gravityMetersPerSecondSquared
-            : 0);
+        (1 - 2 * (x * x + y * y)) * a[2];
+    final worldZ = acceleration.sensor == MotionSensor.accelerometer
+        ? worldUp - gravityMetersPerSecondSquared
+        : worldUp;
     return VerticalAcceleration(
       timestampNanos: time,
       orientation: OrientationStatus.aligned,
@@ -195,7 +207,9 @@ class MotionProcessor {
       orientationAgeNanos: age,
       metersPerSecondSquared: worldZ,
       horizontalMetersPerSecondSquared: math.sqrt(
-        worldX * worldX + worldY * worldY,
+        legacyHorizontalProjection
+            ? math.max(0, _normSquared(a) - worldUp * worldUp)
+            : worldX * worldX + worldY * worldY,
       ),
       worldLinear: (x: worldX, y: worldY, z: worldZ),
       rotation: rotation,

@@ -8,6 +8,7 @@ import '../engine/fusion/ble_reliability.dart';
 import '../engine/fusion/sensor_fusion_service.dart';
 import '../engine/localization/corridor_localizer.dart';
 import '../engine/motion/motion_processor.dart';
+import '../engine/motion/revision3_step_classifier.dart';
 import '../engine/motion/step_detector.dart';
 import '../engine/motion/step_detector_config.dart';
 import '../engine/motion/step_motion_session.dart';
@@ -38,6 +39,8 @@ final class FusionController {
       _onMotion,
       onError: (Object _) {
         _motion = null;
+        _revision3Preview = null;
+        _revision4Preview = null;
         _imuPaused = false;
         _flushRadio();
       },
@@ -60,6 +63,10 @@ final class FusionController {
   StreamSubscription<MotionEvent>? _motionSubscription;
   Timer? _ticker;
   StepMotionSession? _motion;
+  StepMotionSession? _revision3Preview;
+  StepMotionSession? _revision4Preview;
+  bool _revision3Enabled = false;
+  bool _revision4Enabled = false;
   MotionState? _latestMotionState;
   int? _motionSession;
   int? _epoch;
@@ -76,11 +83,56 @@ final class FusionController {
   int processingMicros = 0;
   PositioningTrace? _trace;
   StepDetector? get stepDetector => _motion?.detector;
+  StepDetector? get revision3Preview => _revision3Preview?.detector;
+  StepDetector? get revision4Preview => _revision4Preview?.detector;
   double? get bleMeasurementMetres => quality?.measurement?.metres;
+
+  /// This observer deliberately has no route to PDR or fusion.
+  void setRevision3Preview(bool enabled) {
+    _revision3Enabled = enabled;
+    _revision3Preview = _makePreview(enabled, 3);
+  }
+
+  void setRevision4Preview(bool enabled) {
+    _revision4Enabled = enabled;
+    _revision4Preview = _makePreview(enabled, 4);
+  }
+
+  StepMotionSession? _makePreview(bool enabled, int revision) {
+    final source = _motion?.accelerationSensor;
+    return enabled && source != null
+        ? StepMotionSession(
+            accelerationSensor: source,
+            config: stepConfig,
+            experimentalRevision3: revision == 3,
+            experimentalRevision4: revision == 4,
+          )
+        : null;
+  }
+
+  void _resetPreviews() {
+    _revision3Preview = _makePreview(_revision3Enabled, 3);
+    _revision4Preview = _makePreview(_revision4Enabled, 4);
+  }
 
   bool attachTrace(PositioningTrace trace) {
     if (!active || _trace != null) return false;
     _trace = trace;
+    _resetPreviews();
+    if (_revision3Enabled) {
+      trace.record('experimental_step_settings', nowNanos, {
+        'detector_revision': 3,
+        for (final entry in Revision3StepClassifier.thresholds.entries)
+          'r3_${entry.key}': entry.value,
+      });
+    }
+    if (_revision4Enabled) {
+      trace.record('experimental_step_settings', nowNanos, {
+        'detector_revision': 4,
+        for (final entry in Revision4StepDetector.thresholds.entries)
+          'r4_${entry.key}': entry.value,
+      });
+    }
     scanner.onDiagnosticAdvertisement = _traceAdvertisement;
     return true;
   }
@@ -145,6 +197,8 @@ final class FusionController {
     _ticker = null;
     _pendingRadio = null;
     _motion = null;
+    _revision3Preview = null;
+    _revision4Preview = null;
     _motionSession = null;
     quality = null;
     service.markRadioUnavailable();
@@ -235,6 +289,8 @@ final class FusionController {
       }
       trace.record('ble_estimate', clockMicros * 1000, {
         'ble_only_m': raw.positionMeters,
+        'ble_only_status': raw.status.name,
+        'ble_only_compatible_span_m': raw.compatibleSpanMeters,
         'ble_measurement_m': fix?.metres,
         'ble_measurement_variance_m2': fix?.variance,
         'ble_oldest_nanos': fix?.oldestNanos,
@@ -339,6 +395,8 @@ final class FusionController {
           return;
         }
         final session = _motion;
+        final preview = _revision3Preview;
+        final revision4 = _revision4Preview;
         final trace = _trace;
         if (session == null && trace == null) return;
         final onFrame = trace?.frame;
@@ -348,6 +406,12 @@ final class FusionController {
           if (step != null) trace?.decision(step, stepConfig);
           if (step != null && step.outcome == StepOutcome.accepted) {
             _predict(step);
+          }
+          if (preview?.add(sample) case final decision?) {
+            trace?.decision(decision, stepConfig, revision: 3);
+          }
+          if (revision4?.add(sample) case final decision?) {
+            trace?.decision(decision, stepConfig, revision: 4);
           }
         }
         if (session?.detector.resolvedThroughNanos case final stamp?) {
@@ -366,6 +430,7 @@ final class FusionController {
     _motion = source != null && state.isStreaming(MotionSensor.rotationVector)
         ? StepMotionSession(accelerationSensor: source, config: stepConfig)
         : null;
+    _resetPreviews();
   }
 
   void _predict(StepDecision event) {
@@ -426,11 +491,22 @@ final class FusionController {
     final direction = pdr.directionAt(nanos);
     final detector = stepDetector;
     trace.record(event, nanos, {
+      'path_id': service.path.id,
       'candidate_id': candidateId,
       'total_candidates': detector?.detectedCount,
       'pending_candidates': detector?.pendingCount,
       'accepted_steps': detector?.acceptedCount,
       'rejected_candidates': detector?.rejectedCount,
+      if (revision3Preview case final experimental?) ...{
+        'r3_total_candidates': experimental.detectedCount,
+        'r3_accepted_steps': experimental.acceptedCount,
+        'r3_rejected_candidates': experimental.rejectedCount,
+      },
+      if (revision4Preview case final experimental?) ...{
+        'r4_total_candidates': experimental.detectedCount,
+        'r4_accepted_steps': experimental.acceptedCount,
+        'r4_rejected_candidates': experimental.rejectedCount,
+      },
       'motion_classification': detector?.stateAt(nanos).name,
       'step_length_m': pdr.latestLengthMeters,
       'step_length_coefficient': pdr.coefficient,
@@ -463,10 +539,16 @@ final class FusionController {
           ? 'outside'
           : 'inside',
       'fusion_decision': service.decision.name,
+      'fusion_motion': service
+          .motionAt(nanos, sensorMotion: _sensorMotion(nanos))
+          .name,
+      'ble_reliability': service.bleReliability,
+      'pdr_reliability': service.pdrReliability,
       'available_beacons': quality?.availableBeacons ?? 0,
       'accepted_measurements': service.acceptedMeasurements,
       'rejected_measurements': service.rejectedMeasurements,
       'estimate_timestamp_nanos': service.timestampNanos,
+      if (event == 'snapshot') 'processing_us': processingMicros,
       'tracking_status': trackingStatus,
     });
   }

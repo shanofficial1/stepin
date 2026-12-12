@@ -83,6 +83,7 @@ class DiagnosticCsvStore<T extends DiagnosticCsvTrial> {
     r'(\d{16,20})-[0-9a-f]{8}\.csv$',
   );
   static const retention = 10;
+  static final _formulaPrefix = RegExp(r'^\s*[=+\-@]');
   static Future<void> _writeQueue = Future.value();
   final Future<Directory> Function() _directory;
 
@@ -146,7 +147,7 @@ class DiagnosticCsvStore<T extends DiagnosticCsvTrial> {
     if (value == null) return '';
     if (value is num) return value.isFinite ? '$value' : '';
     final text = value.toString().replaceAll('"', '""');
-    final prefix = RegExp(r'^\s*[=+\-@]').hasMatch(text) ? "'" : '';
+    final prefix = _formulaPrefix.hasMatch(text) ? "'" : '';
     return '"$prefix$text"';
   }
 

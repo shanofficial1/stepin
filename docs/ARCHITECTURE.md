@@ -93,7 +93,7 @@ stateDiagram-v2
   Initializing --> Paused: inactive or display off
   Paused --> Initializing: active, display on
 ```
-A single lifecycle coordinator idempotently starts/stops adapters and increments session generation; discard delayed callbacks from older generations. Check display state explicitly if Flutter lifecycle alone is insufficient on target device. Do not infer that Android hardware stops system-wide; stop app-owned subscriptions/work. Persist last reliable state periodically/debounced and on best-effort pause. On resume clear raw filter history and in-flight steps, increase prior uncertainty, acquire fresh packets, compare global candidate with stale state. Never require prior gate to accept a valid large relocation after inactive period.
+The native BLE and IMU adapters check activity and display state, stop app-owned work and retire older generations. A resumed foreground epoch clears in-flight steps and requires fresh radio localization. The current controller can hold the previous display position in memory and label it stale. Periodic persistence and process-death restoration of reliable positions are planned separately.
 
 ## Configuration validation
 Unique IDs, finite coordinates, positive path length and model parameters, known units, valid bounds, nonnegative noise, correct map transform and destination access. Do not silently clamp impossible calibration inputs into fake certainty. Legacy snapshots with incompatible config version invalidated or explicitly migrated. Keep example fixtures out of runtime builds or clearly mark demo mode.

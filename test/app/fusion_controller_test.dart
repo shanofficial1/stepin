@@ -44,6 +44,10 @@ void main() {
 
       const first = 1000000000;
       imu.add(_active(1, first));
+      expect(controller.revision3Preview, isNull);
+      expect(controller.revision4Preview, isNull);
+      controller.setRevision3Preview(true);
+      controller.setRevision4Preview(true);
       final trace = PositioningTrace(DateTime.utc(2026), first);
       expect(controller.attachTrace(trace), isTrue);
       expect(controller.attachTrace(trace), isFalse);
@@ -84,6 +88,8 @@ void main() {
       expect(controller.displayedMetres.value, initial);
       expect(controller.heldAge.value, isNotNull);
       expect(controller.stepDetector?.acceptedCount, 1);
+      expect(controller.revision3Preview?.acceptedCount, 1);
+      expect(controller.revision4Preview?.acceptedCount, 1);
       for (final frame in walking(
         'rotation handling',
         [640],
@@ -102,6 +108,8 @@ void main() {
       }
       expect(controller.pdr.acceptedSteps, 1);
       expect(controller.stepDetector?.rejectedCount, greaterThan(0));
+      expect(controller.revision3Preview?.acceptedCount, 2);
+      expect(controller.revision4Preview?.acceptedCount, 2);
       controller.detachTrace(trace);
       final trial = trace.finish(
         DiagnosticCsvKind.fusion,
@@ -116,6 +124,8 @@ void main() {
           'imu_raw',
           'imu_processed',
           'step_decision',
+          'experimental_step_decision',
+          'experimental_step_settings',
           'pdr_predict',
           'fusion_observe',
           'end',
@@ -125,12 +135,15 @@ void main() {
       expect(trial.rows.every((row) => row[2] == first), isTrue);
 
       const second = 6000000000;
+      const suspended = second - 100000000;
       scanner.stream.add(
-        const BleScanState(BleScanStatus.inactive, second ~/ 1000 - 100),
+        const BleScanState(BleScanStatus.inactive, suspended ~/ 1000),
       );
-      imu.add(const MotionState(second - 100000, sensors: {}, device: {}));
+      imu.add(const MotionState(suspended, sensors: {}, device: {}));
       expect(controller.active, isFalse);
       expect(controller.service.decision, FusionDecision.paused);
+      expect(controller.revision3Preview, isNull);
+      expect(controller.revision4Preview, isNull);
 
       // Android is free to deliver the IMU resume before the new BLE scan.
       imu.add(_active(2, second));
@@ -158,6 +171,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 110));
       expect(controller.displayedMetres.value, closeTo(10, 0.5));
       expect(controller.heldAge.value, isNull);
+      expect(controller.revision3Preview?.acceptedCount, 0);
+      expect(controller.revision4Preview?.acceptedCount, 0);
+      controller.setRevision3Preview(false);
+      controller.setRevision4Preview(false);
+      expect(controller.revision3Preview, isNull);
+      expect(controller.revision4Preview, isNull);
       scanner.stream.add(const BleScanState(BleScanStatus.inactive, 5000000));
       await tester.pump();
     },

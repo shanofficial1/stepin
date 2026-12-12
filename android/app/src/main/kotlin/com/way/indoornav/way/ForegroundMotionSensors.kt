@@ -133,7 +133,7 @@ internal class ForegroundMotionSensors(activity: Activity, messenger: BinaryMess
             "clockNanos" to SystemClock.elapsedRealtimeNanos(),
             "sensors" to availability,
             "device" to mapOf("manufacturer" to Build.MANUFACTURER, "model" to Build.MODEL,
-                "androidApi" to Build.VERSION.SDK_INT),
+                "androidApi" to Build.VERSION.SDK_INT, "androidVersion" to Build.VERSION.RELEASE),
         ))
     }
 
@@ -145,6 +145,7 @@ internal class ForegroundMotionSensors(activity: Activity, messenger: BinaryMess
             "session" to current.generation,
             "clockNanos" to SystemClock.elapsedRealtimeNanos(),
             "samples" to pending,
+            "includesArrivalNanos" to true,
         ))
         pending.clear()
     }
@@ -153,15 +154,17 @@ internal class ForegroundMotionSensors(activity: Activity, messenger: BinaryMess
         val registered = mutableSetOf<Int>()
 
         override fun onSensorChanged(event: SensorEvent) {
+            val arrivalNanos = SystemClock.elapsedRealtimeNanos()
             if (session !== this || !active || screenOff || power?.isInteractive != true) return
             val type = event.sensor.type
             if (type !in registered || event.timestamp < startNanos) return
             val name = sensors[type]?.first ?: return
             val count = if (type == Sensor.TYPE_ROTATION_VECTOR) minOf(event.values.size, 5) else 3
             if (event.values.size < count) return
-            val sample = ArrayList<Any>(count + 2)
+            val sample = ArrayList<Any>(count + 3)
             sample.add(name)
             sample.add(event.timestamp)
+            sample.add(arrivalNanos)
             for (i in 0 until count) sample.add(event.values[i].toDouble())
             if (pending.isEmpty()) handler.postDelayed(flush, BATCH_MILLIS)
             pending.add(sample)

@@ -1,13 +1,34 @@
 # Test and acceptance plan
 
+## Experimental Revision 4
+
+In **Developer Tools → Step Test → Algorithm Comparison**, enable Revisions 3 and 4 to see all four revisions together. In **Saved recordings**, use **Edit ground truth** to enter the manual count, including an explicit **0**, and comma-separated footfall offsets in milliseconds from the recording cue. Export JSONL and the comparison CSV after saving. **System Test → Preview experimental Revision 4** logs the experimental run alongside the production trace.
+
+Run `flutter test test/app/revision4_field_corpus_test.dart --reporter expanded` with `WAY_REVISION4_CORPUS` set to the newer Android exports and `WAY_REVISION3_CORPUS` set to the original nine. The harness removes exact-byte duplicates and distinguishes manual and protocol-derived counts. Use complete new timestamped trials for acceptance. [Replay report and corpus manifest](STEP_DETECTION_REVISION_4_REPORT.md)
+
+## Experimental Revision 3
+
+Use **Developer Tools → Step Test → Algorithm Comparison** and enable **Include experimental Revision 3** for a live or saved-trial comparison. **Developer Tools → System Test → Preview experimental Revision 3** adds isolated experimental decisions to the System Test diagnostics. Revision 2 supplies production positioning.
+
+Set `WAY_REVISION3_CORPUS` to the directory with the nine original Android JSONL captures and run `flutter test test/app/revision3_field_corpus_test.dart --reporter expanded`. The test verifies archived Revision 1 and 2 decisions and emits Revision 3 counts, rejection reasons, timing and decision latency. Independent trials need timestamped footfalls, with stationary X/Y/Z controls, isolated one and two steps, multiple walking speeds and directions, and walking during phone handling. [Corpus manifest and physical acceptance plan](STEP_DETECTION_REVISION_3_REPORT.md)
+
+## Revision 2 step field failure
+
+Shan's phone passed 3 of 15 activities. Stationary shaking produced 14 false accepts. Walking was counted 12 times for 63 actual steps. Stationary X/Y/Z rotation passed. Preserve those controls and do not promote the detector on synthetic results. [Complete results and recording instructions](STEP_DETECTION_FIELD_FAILURE_REPORT.md)
+
+1. Open **Step Test → Algorithm Comparison**, allow Android step sensors when available and choose one activity. Start from rest. The three-second countdown precedes trial collection.
+2. Repeat small, shivering, gentle repeated and large stationary shaking, three rotation controls, isolated one/two steps and each failed walking condition. Use an independent count and optional labelled footfall times. Wait still for ten seconds before Stop when evaluating the cumulative Android reference.
+3. Use the **download** and **table** icons to export JSONL and CSV. Replay the same saved trial with one ablation selected at a time. Inspect input arrival/alignment, generation, closures and coincident rejection gates before changing thresholds.
+4. For an externally saved corpus run `flutter test test/app/recorded_android_step_replay_test.dart --reporter expanded` with `WAY_ANDROID_REPLAY_DIR` set to the directory of labelled JSONL exports. The test is opt-in and verifies same-revision decision replay where the live footer is available.
+
 ## Current Android trial workflow
 
 1. Open **Map Coordinate Inspector**. Preview the inferred common span or use visual taps to mark B1 at the top and B3 at the bottom. Confirm that the B2 reference is halfway. Read the displayed source span and save only once the endpoints match field references. Repeat after restart and verify the saved state. Select each room and confirm only a verified threshold or an observed corridor access. Check that an inaccessible threshold does not produce guidance.
-2. Use **Step Test** with an activity label and a manually counted step total. Repeat stationary shaking, shivering, isolated rotations on each axis, tilt and random handling in several grips. Use genuine single, double, slow, normal and quick steps, including sideways and walking with rotations or shaking. Save both the raw JSONL and the synchronized CSV for failures.
+2. Use the step field failure workflow above. Include slight pose changes, tilt, and random handling for wider diagnostic coverage.
 3. Select a validated destination on the map, then open **System Test** and tap **Start**. Walk the independently measured B1 → B2 → B3 → B1 route. Repeat stops, missing-beacon conditions, obstructed runs, destination changes and arrival. Observe synchronized BLE-only, PDR-only and fused values. **Stop** saves locally. The **Reset diagnostic counters** action leaves positioning intact. Use export to share the CSV with the map alignment and independent ground-truth labels.
 4. Record per-activity one-to-one step precision/recall, false steps per minute, latency, and per-estimator error/drift/recovery/coverage. The [full device scenario matrix and evaluation procedure](CHATGPT_REVIEW_REPORT.md#j-validation-and-phone-testing) gives expected results per subsystem.
 
-The 11 Dec 2026 run passed 195 deterministic tests. No Android device or emulator was present for field checks. The results do not qualify the physical 0.5 m accuracy target.
+The latest 11 Dec 2026 run passed 220 automated tests with both Android recording corpora enabled. No Android device or emulator was connected for new field checks. The physical 0.5 m accuracy target remains unverified.
 ## Automated tests (required per module)
 | Area | Representative cases |
 |---|---|

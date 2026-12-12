@@ -63,7 +63,12 @@ void main() {
       final folder = await Directory.systemTemp.createTemp('way-step-test-');
       addTearDown(() => folder.delete(recursive: true));
       final store = MotionTrialStore(directory: () async => folder);
-      final trial = _trial('Step test', 40, analysis: {'acceptedSteps': 1});
+      final trial = _trial(
+        'Step test',
+        40,
+        analysis: {'acceptedSteps': 1},
+        withArrival: true,
+      );
       await store.save(trial);
       final lines = await File(
         '${folder.path}${Platform.pathSeparator}${trial.id}',
@@ -71,7 +76,14 @@ void main() {
       expect(jsonDecode(lines.last), {
         'stepAnalysis': {'acceptedSteps': 1},
       });
-      expect((await store.read(trial.id)).samples, hasLength(3));
+      expect(jsonDecode(lines.first)['schemaVersion'], 2);
+      final restored = await MotionTrialStore.readExportFile(
+        File('${folder.path}${Platform.pathSeparator}${trial.id}'),
+      );
+      expect(restored.samples, hasLength(3));
+      expect(restored.samples.last.arrivalNanos, 9007199254740996);
+      expect(restored.samples.last.batchNanos, 9007199254740997);
+      expect(restored.stepAnalysis, {'acceptedSteps': 1});
     },
   );
 }
@@ -80,6 +92,7 @@ MotionTrial _trial(
   String label,
   int millis, {
   Map<String, Object?>? analysis,
+  bool withArrival = false,
 }) => MotionTrial(
   label: label,
   actualSteps: null,
@@ -92,16 +105,26 @@ MotionTrial _trial(
     sensors: {},
     device: {'model': 'Test phone'},
   ),
-  samples: const [
-    MotionSample(MotionSensor.rotationVector, 9007199254740993, [
+  samples: [
+    const MotionSample(MotionSensor.rotationVector, 9007199254740993, [
       0,
       0,
       0,
       1,
       -1,
     ]),
-    MotionSample(MotionSensor.accelerometer, 9007199254740994, [0, 0, 9.80665]),
-    MotionSample(MotionSensor.gyroscope, 9007199254740995, [0, 0, 0.5]),
+    const MotionSample(MotionSensor.accelerometer, 9007199254740994, [
+      0,
+      0,
+      9.80665,
+    ]),
+    MotionSample(
+      MotionSensor.gyroscope,
+      9007199254740995,
+      const [0, 0, 0.5],
+      arrivalNanos: withArrival ? 9007199254740996 : null,
+      batchNanos: withArrival ? 9007199254740997 : null,
+    ),
   ],
   rejectedSamples: 0,
   stepAnalysis: analysis,

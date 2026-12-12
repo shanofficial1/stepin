@@ -39,6 +39,8 @@ class _SensorFusionPageState extends State<SensorFusionPage> {
   final _activity = TextEditingController();
   final _groundTruth = TextEditingController();
   bool _showMap = false;
+  bool _compareRevision3 = false;
+  bool _compareRevision4 = false;
   StepDetector? _baselineDetector;
   int _stepAcceptedBase = 0, _stepRejectedBase = 0;
   DiagnosticCsvTrial? _unsaved;
@@ -74,6 +76,21 @@ class _SensorFusionPageState extends State<SensorFusionPage> {
     final controller = widget.controller!;
     final trace = PositioningTrace(DateTime.now(), controller.nowNanos);
     if (!controller.attachTrace(trace)) return;
+    if (widget.site case final site?) {
+      final projection = FloorPlanProjection(site);
+      for (final beacon in site.beacons.where((beacon) => beacon.enabled)) {
+        final point = projection.svgAtSite((
+          x: beacon.position.x,
+          y: beacon.position.y,
+        ));
+        trace.record('beacon_map_reference', trace.startNanos, {
+          'beacon_id': beacon.id,
+          'map_x_mm': point?.x,
+          'map_y_mm': point?.y,
+          'map_target_m': beacon.longitudinalMeters,
+        });
+      }
+    }
     setState(() => _trace = trace);
     _sample();
   }
@@ -155,6 +172,10 @@ class _SensorFusionPageState extends State<SensorFusionPage> {
 
   void _reset() {
     final service = widget.controller?.service;
+    if (_trace == null) {
+      if (_compareRevision3) widget.controller?.setRevision3Preview(true);
+      if (_compareRevision4) widget.controller?.setRevision4Preview(true);
+    }
     setState(() {
       _baselineEpoch = widget.controller?.epochNanos;
       _acceptedBase = service?.acceptedMeasurements ?? 0;
@@ -185,6 +206,8 @@ class _SensorFusionPageState extends State<SensorFusionPage> {
   void dispose() {
     widget.controller?.debugUpdates.removeListener(_sample);
     _stop('close', closing: true);
+    if (_compareRevision3) widget.controller?.setRevision3Preview(false);
+    if (_compareRevision4) widget.controller?.setRevision4Preview(false);
     _activity.dispose();
     _groundTruth.dispose();
     super.dispose();
@@ -252,6 +275,68 @@ class _SensorFusionPageState extends State<SensorFusionPage> {
                     labelText: 'Manually counted genuine steps',
                   ),
                 ),
+                SwitchListTile(
+                  title: const Text('Preview experimental Revision 3'),
+                  subtitle: const Text(
+                    'Comparison steps are for diagnostics only',
+                  ),
+                  contentPadding: EdgeInsets.zero,
+                  value: _compareRevision3,
+                  onChanged: _trace != null
+                      ? null
+                      : (enabled) {
+                          controller.setRevision3Preview(enabled);
+                          setState(() => _compareRevision3 = enabled);
+                        },
+                ),
+                if (_compareRevision3) ...[
+                  if (controller.revision3Preview case final experimental?) ...[
+                    Text(
+                      'Revision 3 · ${experimental.acceptedCount} accepted · '
+                      '${experimental.rejectedCount} rejected',
+                    ),
+                    if (experimental.latest case final decision?)
+                      Text('Revision 3 · ${stepDecisionLabel(decision)}'),
+                    if (experimental.latest?.revision3Evidence
+                        case final evidence?)
+                      Text(
+                        'Wrist fit · ${_value(evidence.rotationExplained)} · '
+                        'Coverage · ${_value(evidence.rotationFitCoverage)}',
+                      ),
+                  ] else
+                    const Text('Waiting for aligned motion'),
+                ],
+                SwitchListTile(
+                  title: const Text('Preview experimental Revision 4'),
+                  subtitle: const Text(
+                    'Comparison steps are for diagnostics only',
+                  ),
+                  contentPadding: EdgeInsets.zero,
+                  value: _compareRevision4,
+                  onChanged: _trace != null
+                      ? null
+                      : (enabled) {
+                          controller.setRevision4Preview(enabled);
+                          setState(() => _compareRevision4 = enabled);
+                        },
+                ),
+                if (_compareRevision4)
+                  if (controller.revision4Preview case final experimental?) ...[
+                    Text(
+                      'Revision 4 · ${experimental.acceptedCount} accepted · '
+                      '${experimental.rejectedCount} rejected',
+                    ),
+                    if (experimental.latest case final decision?)
+                      Text('Revision 4 · ${stepDecisionLabel(decision)}'),
+                    if (experimental.latest?.revision4Evidence
+                        case final evidence?)
+                      Text(
+                        'Context · ${evidence.context.name} · '
+                        'Wrist fit · ${_value(evidence.fitExplained)} · '
+                        'Residual RMS · ${_value(evidence.residualRms)} m/s²',
+                      ),
+                  ] else
+                    const Text('Waiting for aligned motion'),
                 if (widget.site case final site?) ...[
                   SwitchListTile(
                     title: const Text('Show map preview'),
@@ -394,6 +479,9 @@ class _SensorFusionPageState extends State<SensorFusionPage> {
         'BLE uncertainty · ${_value(measurement == null ? null : math.sqrt(measurement.variance), 'm')}',
       ),
       Text('BLE-only position · ${_value(controller.rawBleMetres, 'm')}'),
+      Text(
+        'BLE-only compatible span · ${_value(controller.radio.tracking.value.estimate.compatibleSpanMeters, 'm')}',
+      ),
       Text('PDR-only position · ${_value(controller.pdr.positionMeters, 'm')}'),
       Text('PDR prediction · ${_value(service.predictedMetres, 'm')}'),
       Text('Fused position · ${_value(service.positionMetres, 'm')}'),
@@ -454,10 +542,13 @@ class _SensorFusionPageState extends State<SensorFusionPage> {
   Widget _beacon(FusionController controller, String id) {
     final reading = controller.scanner.readingFor(id);
     final quality = controller.quality?.beacons[id];
+    final rangeLabel = controller.scanner.hasProvisionalCalibration(id)
+        ? 'Provisional range'
+        : 'Estimated range';
     return Text(
       '$id · RSSI ${_value(reading?.rssiDbm.toDouble(), 'dBm')} · '
       'Filtered ${_value(reading?.filteredRssiDbm, 'dBm')} · '
-      'Range ${_value(reading?.distance?.metres, 'm')} · '
+      '$rangeLabel ${_value(reading?.distance?.metres, 'm')} · '
       '${reading?.isFresh == true ? 'fresh' : 'stale or missing'} · '
       'Age ${_value(reading?.age.inMilliseconds.toDouble(), 'ms')} · '
       'Weight ${_value(quality?.weight)}',

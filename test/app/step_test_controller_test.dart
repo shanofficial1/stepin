@@ -2,10 +2,13 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:way/app/step_comparison_export.dart';
 import 'package:way/app/step_test_controller.dart';
+import 'package:way/app/step_trial_analysis.dart';
 import 'package:way/engine/motion/motion_processor.dart';
 import 'package:way/infrastructure/motion/motion_source.dart';
 import 'package:way/infrastructure/motion/motion_trial_store.dart';
+import 'package:way/infrastructure/motion/native_step_source.dart';
 
 import '../fixtures/step_detection_replay.dart';
 
@@ -113,6 +116,141 @@ void main() {
     expect(test.running, isFalse);
     expect(events.hasListener, isFalse);
     expect(store.trials, isEmpty);
+  });
+
+  testWidgets(
+    'comparison shares one IMU input and replays saved native events without subscribing',
+    (tester) async {
+      final imu = StreamController<MotionEvent>(sync: true);
+      final native = StreamController<NativeStepEvent>(sync: true);
+      final store = _Store();
+      var imuSubscriptions = 0;
+      var nativeSubscriptions = 0;
+      final test = StepTestController(
+        () {
+          imuSubscriptions++;
+          return imu.stream;
+        },
+        store,
+        nativeEvents: () {
+          nativeSubscriptions++;
+          return native.stream;
+        },
+      )..comparisonEnabled = true;
+      addTearDown(() async {
+        test.dispose();
+        await imu.close();
+        await native.close();
+      });
+      const epoch = 5000000000;
+      test.start(countdown: 3);
+      imu.add(_active(1, epoch));
+      native.add(
+        const NativeStepState(epoch, {
+          NativeStepSensor.detector: NativeStepAvailability.streaming,
+          NativeStepSensor.counter: NativeStepAvailability.streaming,
+        }),
+      );
+      native.add(
+        const NativeStepReading(
+          NativeStepSensor.counter,
+          epoch - 1,
+          epoch,
+          100,
+        ),
+      );
+      expect(test.countdownSeconds, 3);
+      expect(test.analysis, isNull);
+      await tester.pump(const Duration(seconds: 3));
+      final start = test.trialStartNanos!;
+      expect(imuSubscriptions, 1);
+      expect(nativeSubscriptions, 1);
+      expect(test.analysis!.runs, hasLength(4));
+      imu.add(
+        MotionBatch(start + 100000000, 1, [
+          MotionSample(MotionSensor.rotationVector, start, const [0, 0, 0, 1]),
+          MotionSample(MotionSensor.accelerometer, start + 20000000, const [
+            0,
+            0,
+            9.80665,
+          ]),
+        ]),
+      );
+      native.add(
+        NativeStepReading(
+          NativeStepSensor.detector,
+          start + 40000000,
+          start + 80000000,
+          1,
+        ),
+      );
+      native.add(
+        NativeStepReading(
+          NativeStepSensor.counter,
+          start + 40000000,
+          start + 90000000,
+          101,
+        ),
+      );
+      test.stop();
+      await tester.pump();
+      expect(imu.hasListener, isFalse);
+      expect(native.hasListener, isFalse);
+      final recorded = store.trials.values.single;
+      expect(recorded.actualSteps, isNull);
+      expect(recorded.samples, hasLength(2));
+      expect(
+        test.nativeTrial?.counterDelta(recorded.startNanos, recorded.endNanos),
+        1,
+      );
+      expect(
+        test.nativeTrial?.detectorCount(recorded.startNanos, recorded.endNanos),
+        1,
+      );
+      await test.replay(test.saved.single);
+      await test.saveGroundTruth(recorded, parseStepCount('0'), const []);
+      expect(test.saved.single.actualSteps, 0);
+      expect(test.actualSteps, 0);
+      expect(test.footfalls, isEmpty);
+      await test.saveGroundTruth(
+        store.trials.values.single,
+        1,
+        parseFootfallOffsets('40'),
+      );
+      expect(test.footfalls, [start + 40000000]);
+      final annotated = store.trials.values.single;
+      expect(annotated.samples, same(recorded.samples));
+      expect(annotated.stepAnalysis!['groundTruthSource'], 'manual');
+      final csv = await buildStepComparisonCsv(
+        annotated,
+        includeRevision4: true,
+      );
+      expect(
+        csv!.rows.any((row) => row.contains('ground_truth_footfall')),
+        isTrue,
+      );
+      expect(
+        csv.rows.any((row) => row.contains(StepTrialAlgorithm.revision4.title)),
+        isTrue,
+      );
+      expect(
+        test.nativeTrial?.detectorCount(recorded.startNanos, recorded.endNanos),
+        1,
+      );
+      expect(test.detector?.acceptedCount, 0);
+      expect(imuSubscriptions, 1);
+      expect(nativeSubscriptions, 1);
+    },
+  );
+
+  test('invalid and duplicate ground truth is actionable', () {
+    expect(parseStepCount(''), isNull);
+    expect(parseStepCount('0'), 0);
+    expect(() => parseStepCount('-1'), throwsFormatException);
+    expect(() => parseStepCount('two'), throwsFormatException);
+    expect(parseFootfallOffsets('900, 200'), [200, 900]);
+    expect(() => parseFootfallOffsets('200, 200'), throwsFormatException);
+    expect(() => parseFootfallOffsets('70000'), throwsFormatException);
   });
 }
 

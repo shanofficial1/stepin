@@ -2,6 +2,14 @@
 
 11 December 2026 · Flutter Android · `com.way.indoornav.way`
 
+## Field acceptance update
+
+Shan's subsequent Revision 2 phone test passed **3 of 15** activities. Stationary shaking trials produced **14 false accepted steps**, while genuine walking produced **12 counts for 63 actual steps**, a **19.05% count ratio**. X/Y/Z stationary rotation each counted zero. Single steps, two-step trials, backward and sideways walking counted zero. Revision 2 failed field acceptance. The 197-test and 32/32 synthetic results below are historical software checks.
+
+The subsequent investigation adds a detection funnel, complete applicable failure statistics for closed candidates, comparison of four custom profiles and available Android native references, and reproducible capture/replay. It preserves production step rules. The [field failure report](STEP_DETECTION_FIELD_FAILURE_REPORT.md) contains the complete physical results, source-stage analysis, phone procedure and evidence still needed.
+
+The nine later Android captures reproduced all archived Revision 2 decisions in replay. On those development captures, experimental Revision 3 reduced stationary false accepts from 67 to 5 and detected the isolated step. It counted six in each five-step backward and sideways trial. Revision 3 is available in Step Test and System Test diagnostics. Field acceptance still requires independent trials. [Revision 3 design and results](STEP_DETECTION_REVISION_3_REPORT.md)
+
 ## A. Current project status
 
 WAY estimates position along a single 19.2 m corridor and draws it on an offline first-floor plan. The application includes configuration parsing, foreground BLE, per-beacon RSSI processing, direct RSSI localization, orientation-aware motion, step counting, PDR, scalar fusion, a distinct map rendering layer, room search and corridor guidance. This review extends phase 9's original map and destination handling and phase 10's local diagnostics. Phase 11 device profiling and field acceptance are open. Active position is retained in memory across a foreground pause as a visibly held fix. Process-death position snapshots and restoration are still pending.
@@ -80,6 +88,8 @@ Use the paths below relative to `lib/` unless a Kotlin source is named. The firs
 
 The detector uses **peak detection, ordered peak–valley detection, an adaptive amplitude threshold, fixed plausibility thresholds, a causal finite-state machine (idle/pending/resolved), and custom rule-based classification**. Completion uses a fraction-of-peak return. Standalone zero-crossing detection, Android `TYPE_STEP_DETECTOR` and `TYPE_STEP_COUNTER`, template waveform matching, DTW, STFT, and ML classification are unimplemented. Revision 2 uses a weighted Pearson feature between two sensor signals. It is not a template or a trained decision model. The runtime BLE estimator uses the RSSI-domain grid above. Ratio localization, distance-domain WLS, fingerprinting, native steps as a baseline and probabilistic graph matching remain comparison candidates.
 
+The application adapts Weinberg's published fourth-root length estimate and Kalman's linear correction to the corridor. The bounded adaptation, timestamp gates, branching and recovery are WAY-specific. [Weinberg application note](https://www.analog.com/media/en/technical-documentation/application-notes/513772624AN602.pdf) · [Kalman's original paper](https://www.cs.cmu.edu/~motionplanning/papers/sbp_papers/k/Kalman1960.pdf)
+
 ## D. Step detection before this review
 
 ### Exact name
@@ -141,7 +151,7 @@ on aligned acceleration(t):
     else if quiet timeout: resolve incomplete rejection
 ```
 
-## E. False-step investigation
+## E. False-step investigation before the Revision 2 phone trial
 
 | Field observation supplied by Shan | Source and synthetic evidence | Remaining question |
 |---|---|---|
@@ -150,7 +160,7 @@ on aligned acceleration(t):
 | Wrist rotation and change of grip induce real sensor movement | Even with perfect orientation, a phone offset r from the wrist has `α×r+ω×(ω×r)` linear acceleration. Rotation can therefore produce legitimate world-vertical phone acceleration without a step. Revision 1's gyro penalty is proportional to `1−verticalShare`, making it weakest for a vertical-looking gesture. Synthetic wrist-like mixed motion reproduces acceptance under the old gates | How much did the wrist translate, and were the observed candidates primarily rotation-coupled or ordinary handset translation? |
 | Large stationary shaking rejected | There is an explicit upper **vertical RMS** gate at 7 m/s² and a crest factor limit at 3.3. The 3.1 m/s² parameter caps the adaptive **minimum acceptance threshold**. There is no 3.1 m/s² maximum allowed peak-to-valley amplitude. Synthetic excessive vertical shake hits the energy gate. Large physical shaking could also trigger duration, off-axis, confidence or invalid-input checks | The device's actual rejection reason remains unknown until its candidate trace is exported |
 
-No physical IMU recording was present to assign a cause to a specific failed field test. Capture matched upright, 45° and horizontal stationary/walking trials. Keep original sensor timestamps, raw accel, Android linear accel if available, gyro XYZ, rotation-vector components, processed vector, matched gyro stamp/orientation age, candidate IDs and labelled actual steps. Capture both baseline and revision-2 results against the same raw input where possible. The replay that gives a step and a shake identical sensor readings deliberately yields the same decision.
+No physical IMU recording was present to assign a cause to a specific failed field test. The later field trial reported large-shake false accepts as well as substantial walking undercount. Capture paired raw JSONL and comparison CSV with the [updated Step Test procedure](STEP_DETECTION_FIELD_FAILURE_REPORT.md#physical-collection-and-replay). The replay that gives a step and a shake identical sensor readings deliberately yields the same decision.
 
 ## F. Updated step detector
 
@@ -278,15 +288,15 @@ One native BLE scan and one native IMU event channel serve normal positioning an
 |---|---|
 | `dart format` | Succeeded on the updated Dart sources and regression tests |
 | `flutter analyze` | Exit 0, no issues |
-| `flutter test` | Exit 0, all 195 tests passed |
-| `flutter build apk --debug` | Exit 0, Gradle assembleDebug 50.8 s, `build/app/outputs/flutter-apk/app-debug.apk` |
+| `flutter test` | Exit 0, all 197 tests passed |
+| `flutter build apk --debug` | Exit 0, Gradle assembleDebug 15.6 s on the final incremental build, `build/app/outputs/flutter-apk/app-debug.apk` |
 | `flutter devices`, `flutter emulators`, `adb devices -l` | No physical Android target or emulator. Install, picker smoke test and profiling pending |
 
-Flutter 3.47.5, Dart 3.13.4, Windows. Shan's reported pre-change handling results are in E. This session collected no new physical results.
+Flutter 3.47.5, Dart 3.13.4, Windows. Android `aapt dump badging` confirmed package `com.way.indoornav.way`, launcher label WAY, min SDK 24 and target SDK 36. Shan's reported pre-change handling results are in E. This session collected no new physical results.
 
-The targeted map, motion and production integration run passed 47 tests. The shared step fixture found **32 of 32 reference steps, with 0 FP and 0 FN**, median synthetic contact-to-decision 150 ms and p95 270 ms. Separate tests exercise a light isolated step, mild-shake and wrist-rotation ablations, tremor, excessive vertical energy and X/Y/Z/combined axis gyro propagation with one-sample lag. The identity control still accepts one indistinguishable synthetic shake. The missing orientation control intentionally misses one step. These results establish regression behavior on chosen signals.
+The targeted map, motion and production integration run passed 47 tests. A later six-test run covered manual tap placement and reset, map rendering and bounded CSV export. The shared step fixture found **32 of 32 reference steps, with 0 FP and 0 FN**, median synthetic contact-to-decision 150 ms and p95 270 ms. Separate tests exercise a light isolated step, mild-shake and wrist-rotation ablations, tremor, excessive vertical energy and X/Y/Z/combined axis gyro propagation with one-sample lag. The identity control still accepts one indistinguishable synthetic shake. The missing orientation control intentionally misses one step. These results establish regression behavior on chosen signals.
 
-The deterministic fusion fixture compares BLE-only, PDR-only and fused signals on one constructed trajectory. It reported walking MAE 0.549 m, 0.585 m and 0.186 m respectively, stationary BLE/fused drift 0.340 m/0.000 m, and synthetic recovery in 1.3 s. The fixture includes simulated faults and known direction evidence. Scalar update p95 on this debug workstation run was 692 µs. Physical corridor accuracy and device performance remain unmeasured.
+The deterministic fusion fixture compares BLE-only, PDR-only and fused signals on one constructed trajectory. It reported walking MAE 0.549 m, 0.585 m and 0.186 m respectively, stationary BLE/fused drift 0.340 m/0.000 m, and synthetic recovery in 1.3 s. The fixture includes simulated faults and known direction evidence. Scalar update p95 on the final debug workstation run was 1234 µs. Physical corridor accuracy and device performance remain unmeasured.
 
 ### Phone procedure
 

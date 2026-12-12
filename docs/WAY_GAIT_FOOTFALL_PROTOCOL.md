@@ -1,0 +1,30 @@
+# WAY synchronized footfall collection protocol
+
+This protocol defines a future offline research capture. The current WAY archives support trial-level count checks. They contain no synchronized positive footfall timestamps.
+
+## Capture and reference clocks
+
+1. Capture Android `TYPE_ACCELEROMETER`, `TYPE_GYROSCOPE`, `TYPE_GRAVITY` and `TYPE_ROTATION_VECTOR` on a foreground research recorder. Keep every raw channel at the delivered rate, with the requested rate and batch latency alongside it. Record acceleration and gravity in m/s², angular velocity in rad/s and normalized rotation vectors as XYZW quaternions with Android's device-to-world convention. Record unit, axes, sensor name, vendor, model, Android version, sensor availability, and gaps or drops. Preserve the measured gravity stream separately from any estimate. Save each `SensorEvent.timestamp` and its monotonic callback arrival time. Android defines the event clock on the elapsed-realtime time base. [Android SensorEvent](https://developer.android.com/reference/android/hardware/SensorEvent#timestamp)
+2. Use pressure insoles on both feet or a synchronized pressure walkway for contact reference. Capture raw pressure or the hardware's independently timestamped contact sample, foot side and quality flags. Mark first load-bearing contact on each foot using a reference-specific threshold and debounce established from calibration. Lock those settings before using the reserved group. Have a second reviewer resolve unclear contacts against the reference signal. Keep ambiguous events with a quality flag.
+3. Record at least three clock ties visible to both systems, spread across the start, middle and end of the session. Prefer a hardware trigger or an instrumented synchronization event recorded in both streams. Fit `android_time_ns = offset_ns + scale * reference_time_ns`. Store the paired markers, fit residuals, reference sample rate and clock/transport path. If the reference reports through a wireless link, preserve hardware time and receipt time separately. Receiver arrival can add transport delay. Predeclare a timing criterion such as fit residuals within 20 ms and quantifiable reference transport uncertainty. Use count-only evaluation for trials without trustworthy clock ties. Keep synchronization movements outside scored segments.
+4. Save a trial ID, pseudonymous participant ID, device ID, session ID, intended condition, actual count including explicit zero, lead-in and end markers, and any accidental motion or procedure deviation. Store a second manual count when possible. Store contacts separately as `trial_id, reference_time_ns, android_time_ns, foot, quality`. Preserve original files, hashes and clock calibration with exports. Keep recordings private, local and opt-in.
+
+## Trial matrix
+
+| Factor | Conditions |
+|---|---|
+| People and devices | Recruit multiple participants. Collect multiple Android makes and models. Cross hands and phones where practical, and reserve complete people and at least one phone model for final evaluation. |
+| Phone posture | Left and right hand. Vary grip and heading. Cover 0–30°, 30–60° and 60–90° inclination, both sides of the ±35° roll range, and conditions outside it. Record intended pose and score estimated pose separately. |
+| Individual gait | One and two steps starting with either foot. Vary lead-in timing and include slow and light steps. Keep roughly three seconds of quiet before and after, and annotate every contact. |
+| Continuous gait | Slow, normal and fast forward walking, backward walking and sideways walking in both directions. Use measured continuous pace where available and record stops, turns and transitions. |
+| Concurrent motion | Repeat walking, isolated steps and two-step blocks while deliberately shaking or rotating the phone. Match handling style to corresponding stationary controls. |
+| Negative controls | Standing and sitting quietly, hand shivering, small shaking, gentle repeated shaking, large shaking and sustained X, Y and Z-axis wrist rotations. Record at least a minute for representative stationary controls to estimate a false-event rate. |
+
+Randomize and repeat the conditions in blocks. Leave the phone recording during transitions and mark the intervals for analysis. Walk safely and use a spotter for backward, sideways or combined-motion trials when appropriate.
+
+## Splits, scoring and performance
+
+- Assign whole participants to development, validation or final test before generating windows. Group original recordings, overlapping exports, edits and repetitions from the same session. Hash and audit for duplicates across splits. Hold out a phone model for a separate device-transfer result. Keep the final evaluation hidden through feature, threshold and quantization selection.
+- Store reference contact time, estimated event time and actual decision delivery time in separate fields. Match events one-to-one with a predeclared tolerance, for example ±200 ms with tighter tolerance sensitivity. Report precision, recall, F1, unmatched events, stationary false events per minute, per-trial absolute count error, and isolated-step, two-step and mixed-motion results. Report event-to-reference timing and contact-to-delivery latency separately with the clock-fit uncertainty.
+- Report results by participant, phone, hand, pose, pace and concurrent handling, including failed or dropped streams. Evaluate walking and handling as two overlapping labels. Count-only trials can contribute count error and stationary false events. They supply no positive event matches.
+- Use the same recorded input and trial split for Revision 2, Revision 4 and research models. Capture native `TYPE_STEP_DETECTOR` during the physical session and record streaming availability, timestamp and arrival when exposed. Profile foreground Android shadow inference with frame time, process memory, sensor-to-delivery latency and battery measured over repeatable runs. Measure release or profile builds on the designated phones before considering integration.

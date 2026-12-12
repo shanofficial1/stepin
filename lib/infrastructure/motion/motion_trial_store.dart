@@ -40,22 +40,31 @@ class MotionTrial {
   static const durationLimitNanos = 60000000000;
   static const sampleLimit = 15000;
 
-  MotionTrial withSteps(int steps) => MotionTrial(
-    id: id,
-    label: label,
-    actualSteps: steps,
-    startedAtUtc: startedAtUtc,
-    startNanos: startNanos,
-    endNanos: endNanos,
-    end: end,
-    state: state,
-    samples: samples,
-    rejectedSamples: rejectedSamples,
-    stepAnalysis: stepAnalysis,
+  MotionTrial withSteps(int steps) => withGroundTruth(steps, stepAnalysis);
+
+  MotionTrial withGroundTruth(int? steps, Map<String, Object?>? analysis) =>
+      MotionTrial(
+        id: id,
+        label: label,
+        actualSteps: steps,
+        startedAtUtc: startedAtUtc,
+        startNanos: startNanos,
+        endNanos: endNanos,
+        end: end,
+        state: state,
+        samples: samples,
+        rejectedSamples: rejectedSamples,
+        stepAnalysis: analysis,
+      );
+
+  bool get hasArrivalTiming => samples.any(
+    (sample) => sample.arrivalNanos != null || sample.batchNanos != null,
   );
 
-  Map<String, Object?> get header => {
-    'schemaVersion': 1,
+  Map<String, Object?> get header => _header(hasArrivalTiming);
+
+  Map<String, Object?> _header(bool timing) => {
+    'schemaVersion': timing ? 2 : 1,
     'label': label,
     'actualSteps': actualSteps,
     'startedAtUtc': startedAtUtc.toIso8601String(),
@@ -74,6 +83,7 @@ class MotionTrial {
     'sampleColumns': [
       'sensor',
       'timestampNanos',
+      if (timing) ...['arrivalNanos?', 'batchNanos?'],
       'x',
       'y',
       'z',
@@ -126,7 +136,7 @@ class MotionTrialStore {
               .first,
         );
         if (header case {
-          'schemaVersion': 1,
+          'schemaVersion': 1 || 2,
           'label': final String label,
           'actualSteps': final int? actualSteps,
           'sampleCount': final int count,
@@ -165,7 +175,8 @@ class MotionTrialStore {
     try {
       final output = await partial.open(mode: FileMode.write);
       try {
-        await output.writeString('${jsonEncode(trial.header)}\n');
+        final timing = trial.hasArrivalTiming;
+        await output.writeString('${jsonEncode(trial._header(timing))}\n');
         final chunk = StringBuffer();
         for (var index = 0; index < trial.samples.length; index++) {
           final sample = trial.samples[index];
@@ -173,6 +184,7 @@ class MotionTrialStore {
             jsonEncode([
               sample.sensor.name,
               sample.timestampNanos,
+              if (timing) ...[sample.arrivalNanos, sample.batchNanos],
               ...sample.values,
             ]),
           );
@@ -203,11 +215,17 @@ class MotionTrialStore {
   Future<bool> export(String id) async =>
       await _channel.invokeMethod<bool>('export', id) ?? false;
 
-  /// Reads Phase 5 and later v1 trials. Replay consumes the raw sensor rows.
+  /// Reads compatible recordings retained by the app.
   Future<MotionTrial> read(String id) async {
     if (!_fileName.hasMatch(id)) throw ArgumentError.value(id, 'trial ID');
     final directory = await _directory();
-    final file = File('${directory.path}${Platform.pathSeparator}$id');
+    return readExportFile(
+      File('${directory.path}${Platform.pathSeparator}$id'),
+    );
+  }
+
+  /// Loads an exported Android recording without moving it into app storage.
+  static Future<MotionTrial> readExportFile(File file) async {
     if (await file.length() > 8 * 1024 * 1024) {
       throw const FormatException('Motion trial exceeds the replay size limit');
     }
@@ -221,7 +239,7 @@ class MotionTrialStore {
       final header = jsonDecode(lines.current);
       if (header
           case {
-            'schemaVersion': 1,
+            'schemaVersion': final int schema,
             'clock': 'androidElapsedRealtimeNanos',
             'label': final String label,
             'actualSteps': final int? actualSteps,
@@ -234,7 +252,8 @@ class MotionTrialStore {
             'device': final Map<String, dynamic> device,
             'rejectedSamples': final int rejected,
           }
-          when count >= 0 &&
+          when (schema == 1 || schema == 2) &&
+              count >= 0 &&
               count <= MotionTrial.sampleLimit &&
               start >= 0 &&
               end >= start) {
@@ -245,15 +264,20 @@ class MotionTrialStore {
           }
           final row = jsonDecode(lines.current);
           if (row
-              case [final String sensorName, final int time, ...final values]
-              when time >= start &&
-                  time <= end &&
-                  values.length >= 3 &&
-                  values.length <= 5) {
+              case [final String sensorName, final int time, ...final fields]
+              when time >= start && time <= end) {
+            final values = schema == 2 ? fields.skip(2).toList() : fields;
+            if (values.length < 3 ||
+                values.length > 5 ||
+                values.any((value) => value is! num)) {
+              throw const FormatException('Invalid motion sample components');
+            }
             final sample = MotionSample(
               MotionSensor.values.byName(sensorName),
               time,
               [for (final value in values) (value as num).toDouble()],
+              arrivalNanos: schema == 2 ? fields[0] as int? : null,
+              batchNanos: schema == 2 ? fields[1] as int? : null,
             );
             if (sample.isValid) {
               samples.add(sample);
@@ -262,8 +286,21 @@ class MotionTrialStore {
           }
           throw const FormatException('Invalid motion sample row');
         }
+        Map<String, Object?>? stepAnalysis;
+        if (header['hasStepAnalysis'] == true) {
+          if (!await lines.moveNext()) {
+            throw const FormatException('Missing step analysis footer');
+          }
+          if (jsonDecode(lines.current) case {
+            'stepAnalysis': final Map<String, Object?> analysis,
+          }) {
+            stepAnalysis = analysis;
+          } else {
+            throw const FormatException('Invalid step analysis footer');
+          }
+        }
         return MotionTrial(
-          id: id,
+          id: _name(file),
           label: label,
           actualSteps: actualSteps,
           startedAtUtc: DateTime.parse(startedAt),
@@ -282,6 +319,7 @@ class MotionTrialStore {
             },
           ),
           samples: samples,
+          stepAnalysis: stepAnalysis,
         );
       }
       throw const FormatException('Unsupported motion trial header');

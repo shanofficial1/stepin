@@ -12,6 +12,7 @@ import java.io.IOException
 class MainActivity : FlutterActivity() {
     private var ble: ForegroundBleScanner? = null
     private var motion: ForegroundMotionSensors? = null
+    private var nativeSteps: NativeStepReferences? = null
     private var motionFiles: MotionTrialFiles? = null
     private var mapReferences: MethodChannel? = null
     private var resumed = false
@@ -20,6 +21,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         ble = ForegroundBleScanner(this, flutterEngine.dartExecutor.binaryMessenger)
         motion = ForegroundMotionSensors(this, flutterEngine.dartExecutor.binaryMessenger)
+        nativeSteps = NativeStepReferences(this, flutterEngine.dartExecutor.binaryMessenger)
         motionFiles = MotionTrialFiles(this, flutterEngine.dartExecutor.binaryMessenger)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         val references = AtomicFile(File(noBackupFilesDir, "map_references.json"))
@@ -61,6 +63,8 @@ class MainActivity : FlutterActivity() {
         ble = null
         motion?.dispose()
         motion = null
+        nativeSteps?.dispose()
+        nativeSteps = null
         motionFiles?.dispose()
         motionFiles = null
         mapReferences?.setMethodCallHandler(null)
@@ -89,6 +93,7 @@ class MainActivity : FlutterActivity() {
         val active = resumed && hasFocus
         ble?.setActive(active)
         motion?.setActive(active)
+        nativeSteps?.setActive(active)
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -103,5 +108,6 @@ class MainActivity : FlutterActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         ble?.onRequestPermissionsResult(requestCode)
+        nativeSteps?.onRequestPermissionsResult(requestCode)
     }
 }
