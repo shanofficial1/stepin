@@ -8,7 +8,9 @@ typedef SavedPdrTrial = ({String id, DateTime startedAt});
 enum DiagnosticCsvKind {
   pdr('pdr', 'pdrDirectory', 'exportPdr'),
   fusion('fusion', 'fusionDirectory', 'exportFusion'),
-  step('step', 'stepDirectory', 'exportStep');
+  step('step', 'stepDirectory', 'exportStep'),
+  fingerprint('fingerprint', 'fingerprintDirectory', 'exportFingerprint'),
+  monitor('monitor', 'positioningMonitorDirectory', 'exportPositioningMonitor');
 
   const DiagnosticCsvKind(this.prefix, this.directoryMethod, this.exportMethod);
   final String prefix, directoryMethod, exportMethod;

@@ -1,6 +1,31 @@
 # Development progress
 Created 5 Dec 2026. The Flutter Android foundation is in place. Device and field validation are pending.
 
+## Live step updates and BLE filter selection for 13 Dec 2026
+
+- Fixed the stationary and ambiguous direction path that held accepted steps at the same map coordinate. Production uses signed steps once, with calibrated heading assistance and priority for fresh BLE range trends. A brief lagging-radio check protects new predictions from the pre-step radio plateau.
+- Added persistent independent step controls, direction modes and four BLE filters with separate per-beacon increment limits. The monitor records actual displacement and holds along with the raw and selected-filter BLE fits. [Implementation and corridor checks](STEP_POSITION_INTEGRATION.md)
+- Flutter analysis found no issues and 260 Flutter tests passed with the archived data enabled. The Android debug APK built and passed signature verification. Field verification of walking direction, BLE lag and drift remains pending.
+
+## Positioning monitor, map display and heading for 13 Dec 2026
+
+- Added a three-second startup/resume marker window, a shorter initial BLE coalescing interval and more specific acquisition statuses. The live acceptance and jump gates remain in force.
+- Added independent map visibility, persistent phone heading alignment and a marker cone that reads the existing foreground rotation stream. Added a Positioning Monitor for production BLE, fusion, steps and bounded CSV event recording. Fingerprint instructions now document what capture saves and what the bundled diagnostic matcher uses. [Operation and device checks](FINGERPRINT_AND_POSITIONING_MONITOR.md)
+- Flutter analysis found no issues, 252 Flutter tests passed with the archived corpora enabled, and the Android debug APK built and passed signature verification. The floor-plan assets and beacon geometry are unchanged. Live heading, acquisition timing and the Android picker still require a physical check.
+
+## Initial BLE position and map alignment for 13 Dec 2026
+
+- The floor-plan marker requires a valid SVG transform. The bundled first-floor files have measured walls and a 19.2 m corridor model but no confirmed SVG endpoints. Startup restores a compatible saved inspector alignment and retains valid bundled references if the local file is incomplete or fails validation. The map displays a separate corridor-distance marker when a BLE fix is available and the floor-plan transform is pending.
+- BLE can establish the initial position with motion sensing unavailable. The acquisition gate distinguishes absent data, incomplete calibration, ambiguous geometry, insufficient evidence and an estimate undergoing confirmation. A unique, bounded fix may use one beacon. Where multiple beacons constrain the fix, the compatible span can reach 4.8 m subject to the existing 2.4 m display uncertainty limit. Origin confirmation still requires fresh, consistent readings. Its variance comes from the calibrated BLE fix, without applying the repeated-correction variance penalty to the new origin.
+- The setup trace covers the default calibration from scanner through corridor estimation and fusion to the floor-plan painter. B1, B2 and B3 remain at 0, 9.6 and 19.2 m. Fit parameters, RSSI filters and measured building geometry are preserved. [Phone acceptance procedure](TESTING.md#startup-position-and-map-alignment)
+- `flutter analyze --no-pub` found no issues. All 247 Flutter tests passed with the archived sensor replays enabled. The new regressions cover saved alignment, BLE-only startup, a unique one-beacon fix and an ambiguous B2 fix. The debug APK built and its signature verified. APK SHA-256 `8A87D0709D2EC5C6F9C22BBECC926667932FA61F0A1A2E727C742F460CFAF3CB`. No Android device was connected for live verification.
+
+## Distance calibration for 13 Dec 2026
+
+- Added a shared profile provider for Original Experimental, Corrected Graph and locally fitted In-App Calibration. The fixed profiles share uncertainty priors. The app persists the selection separately from the measured beacon fits.
+- The scanner retains raw RSSI history across profile changes. The corridor estimator and fusion clear derived state and hold the last marker while establishing a fresh BLE origin. The archived fingerprint preview is optional and uses matching anchor identities. [Parameters, measurement steps and field checks](DISTANCE_CALIBRATION.md)
+- Flutter analysis found no issues and all 244 Flutter tests passed with the archived trials enabled. The updated Android debug APK built and its signature verified. Live phone and beacon validation is pending.
+
 | Phase | Work | Status |
 |---|---|---|
 | 0 | Confirm requirements and prepare docs | Done |
@@ -9,20 +34,46 @@ Created 5 Dec 2026. The Flutter Android foundation is in place. Device and field
 | 3 | RSSI quality/filter and calibration model readers + deterministic replay tests | Done, field tuning pending |
 | 4 | Direct RSSI/range localizers, geometry, baseline ratio | Direct RSSI baseline done, comparisons pending |
 | 5 | IMU orientation/gravity and Motion Test trial recording | Done, device verification pending |
-| 6 | Step detection, false-step validation and Step Test replay | Revision 2 failed phone field acceptance. Experimental Revisions 3 and 4 are available in diagnostics. Independent validation is pending |
+| 6 | Step detection, false-step validation and Step Test replay | Relaxed Adaptive selected by default for the submission build, with Revision 2 fallback. Independent field validation is pending |
 | 7 | Adaptive step length, corridor movement direction and PDR diagnostics | Implemented, field validation pending |
 | 8 | Adaptive corridor fusion, jump recovery and fused map marker | Implemented, field validation pending |
 | 8 integration | Original first-floor map, configurable ESP32 deployment and coordinate inspector | Implemented, surveyed map placement and field validation pending |
 | 9 | Indoor navigation and destination guidance | Implemented, pending surveyed alignment and field validation |
 | 10 | Diagnostic recording/export and integration tests | Implemented for production System Test and isolated Step Test. Android trial validation pending |
 | 11 | Real-device profiling, calibration & field experiments, tuning | Both Android corpora replayed across four revisions. Independent footfall-labelled trials and handset profiling are pending |
-| Later | Position snapshot and restoration | Pending |
+| 12 | Position snapshot and restoration | Implemented in the submission build, device validation pending |
+
+## Navigation submission for 13 Dec 2026
+
+- Added the configurable Relaxed Adaptive Step Detector and fixed 0.50 m default step length. Revision 2, the experimental variants and Android references remain available for comparison.
+- Wired per-beacon median and transient filtering, timestamp-based slew, calibrated range confidence and multi-beacon direction evidence into the production corridor and fusion controllers. Added time-and-agreement-gated relocation and atomic last-known position storage with fresh scanning after reactivation.
+- Updated the map, System Test, local navigation settings and opt-in fingerprint calibration. Preserved supplied floor-plan dimensions and beacon calibration. The map needs confirmed SVG endpoints and surveyed room entrances. Verify the A11 midpoint, movement and restart behavior on the physical installation. [Implemented settings, replay results and field checklist](SUBMISSION_BUILD.md)
+- Flutter analysis found no issues and 238 Flutter tests passed with the archived corpora enabled. The Android debug APK built and its signature verified. The relaxed replay matched the collector's isolated one- and two-step counts. It still undercounted slow walking and produced 242 false counts across the collector's nine stationary or handling trials.
 
 ## Open inputs
 - Confirm B1 and B3 centreline references and verified room access points in the visual inspector. Supply surveyed corridor coverage, beacon lateral offsets, installation heights and independently validated fits for the test phones.
 - Independent raw phone recordings with footfall timestamps and position ground truth. The two existing corpora supply activity counts and detector traces, including ten protocol-inferred counts in the newer corpus.
 - Verified ESP32 advertisement identifiers and access to a pre-Android 12 phone for permission testing.
 - Exact tolerance/coverage and device performance acceptance criteria after field results.
+
+## Experimental synchronized step cycles for 12 Dec 2026
+
+- Added a 50 Hz bounded timestamp join, opposing-lobe cycle proposals and a separately fitted 21-feature Random Forest for the opt-in Step Test comparison. Android adds bridge batch IDs and sample accuracy metadata. Step Test saves callback order and the exact batch clocks for experimental replay.
+- Replayed all 45 archived trials with 20, 40 and 60 ms watermarks. The 19 collector trials produced 39 moving counts against 83 expected and two stationary false counts at each setting. Late inputs fell from 12 to three to zero. The 40 ms run matched the single-step count, undercounted the two-step trial, and still missed most slow and mixed-motion counts.
+- The Python model audit reproduced all 4,001 Dart candidate scores. Flutter analysis found no issues, 232 Flutter tests and 15 Python tests passed, and the Android debug APK built with the fitted forest and native batch metadata. Next compare live and saved batch replay on a phone and collect synchronized foot-contact labels. [Implementation, replay and physical test procedure](WAY_GAIT_REPRODUCTION_AND_DIAGNOSTICS.md#implemented-follow-up-in-way-step-test)
+
+## Walking-pattern package reproduction for 12 Dec 2026
+
+- Reproduced all seven supplied audit and result CSVs using the 19 collector and 26 unique archive trials. The supplied and regenerated Random Forest JSON exports matched on 1,458 real candidate vectors.
+- Added `research/gait/compare_patterns.py` and the opt-in `walking_pattern_dataset_replay_test.dart` harness. The matched new-trial comparison found absolute error 59 for the combined forest, 85 for R4 using reconstructed batches, 108 for R2 and 113 for Android native. R4 performed best on the older cohort with absolute error 22. Collector replay order materially changed R4's stationary counts.
+- Python's 15 research tests and Flutter's 226 tests passed. Flutter analysis found no issues and the Android debug APK built.
+- The forest still missed most slow and concurrent handling counts and overcounted normal, sideways and isolated movement. The next step is to collect synchronized foot contacts and record actual Step Test batch boundaries on reserved phone and participant trials. The experimental models remain offline. [Matched results, failure analysis and reproduction](WAY_ML_GAIT_RECOGNITION_RESEARCH.md#walking-pattern-package-reproduction-on-45-recordings)
+
+## Walking Pattern Dataset Collector for 12 Dec 2026
+
+- Added the Developer Tools collector, an Android worker for foreground-only raw acquisition at requested 50 or 100 Hz, and a versioned JSONL store with editable actual counts and optional reference offsets. The capture includes separate gravity, linear acceleration, rotation, game rotation, magnetometer, gyro, accelerometer and native Android step streams where available.
+- Added a live inclination/roll guide, per-sensor availability and observed rates, trial deletion, and individual JSONL or selected ZIP export using the existing Android document picker. Experimental pose flags remain attached to raw samples for offline analysis.
+- Flutter analysis found no issues. All 225 Flutter tests passed with the archived corpora enabled, and the debug APK built. The new recorder still needs on-phone checks of actual sensor availability and rates, posture, and the Android picker. [Usage, schema and export instructions](WALKING_DATASET_COLLECTOR.md)
 
 ## Multi-task gait research for 12 Dec 2026
 
@@ -189,6 +240,49 @@ Phase 2 starts with a foreground BLE advertisement adapter, Android permission a
 - Flutter 3.47.5 and Dart 3.13.4 were used. Scoped `dart format` exited 0. `flutter analyze` found no issues, `flutter test --reporter expanded` passed all 185 tests, and `flutter build apk --debug` succeeded with 19.3 s for `assembleDebug`. The debug APK is `build/app/outputs/flutter-apk/app-debug.apk`. SHA-256 matched for both original map files.
 - An isolated profile variant built successfully with `applicationId` `com.way.indoornav.phase9check` in 57.3 s for `assembleProfile`. The connected V2307 was in active use, so installation, device profiling and physical route trials remain pending.
 - B1 and B3 centreline reference coordinates remain pending. The six source-door suggestions still await field confirmation. Faculty Chamber, MSc I and Gents Toilet still require threshold references. No transverse connector has been surveyed. Navigation becomes available per entrance after the reference and wall checks pass. The guidance defaults and BLE performance require field measurements. [Android guidance trial](TESTING.md#phase-9-destination-guidance)
+
+## Optional positioning controls for 14 Dec 2026
+
+- Added persistent settings for the per-beacon estimated distance limiter, nearest-two distance-ratio estimator and stationary position hold. Both selectors default to Normal and hold defaults to Off. The limiter uses the existing logical timer while maintaining separate metre and RSSI state. Mode changes revalidate the live fix on fresh measurements. [Implementation and options](STEP_POSITION_INTEGRATION.md#optional-distance-filter-estimator-and-stationary-hold)
+- The new code lives in `lib/engine/rssi/estimated_distance_filter.dart` and `lib/engine/localization/nearest_two_beacon_estimator.dart`. The existing configuration, radio and fusion controllers, PDR diagnostics, Positioning settings and Positioning Monitor wire the controls into the shared production pipeline.
+- Scoped `dart format` exited 0. `flutter analyze --no-pub` found no issues. `flutter test --no-pub --timeout 60s --reporter expanded` passed all 266 tests with archived Android recordings enabled. The six added tests cover the three range increments, freshness and packet timing, selection and confidence, stationary movement and reacquisition, and a shared production-pipeline integration case. Existing tests cover the step-to-marker path and the settings round trip covers the new fields.
+- `flutter build apk --debug --no-pub` succeeded. Gradle assembled the debug build in 15.6 seconds and `apksigner` verified `build/app/outputs/flutter-apk/app-debug.apk` using APK Signature Scheme v2. SHA-256 `C2D566F97CB0FD8A797DABE96C80E6854464E93A75876E245DFE2F0834A40A0B`.
+- Physical checks remain open for pair switches near B2, stationary release with the IMU off, range lag, dropout and field accuracy. [Physical checks](TESTING.md#distance-filtering-nearest-two-estimation-and-stationary-hold)
+
+## BLE range rejection and manual calibration for 14 Dec 2026
+
+- Reproduced B1 estimates of 221.66 m at −96 dBm with the original coefficients and 230.25 m at −95 dBm with the corrected graph coefficients. Both results come from the configured shallow slopes far beyond calibration. A BLE trace of the incident was unavailable. [Equation, audit and reproduction](DISTANCE_CALIBRATION.md#investigation-of-200240-m-estimates)
+- Added a 25 m positioning range limit for this deployment, with zero fusion weight outside it. The converted value remains visible in the Monitor. Validation in the radio, ranging, localization and fusion paths rejects extreme targets before smoothing while retaining the existing gradual signal-confidence recovery. The supplied fixed coefficients and measured map were preserved.
+- Added a Manual profile and two-point calculator in the existing settings. The provider and Android atomic store retain settings independently from the original, screenshot-derived and in-app fits. Manual edits apply immediately when its profile is active and trigger revalidation with fresh radio data. [Manual workflow](DISTANCE_CALIBRATION.md#manual-calibration)
+- Scoped `dart format` exited 0, `flutter analyze --no-pub` found no issues, and `flutter test --no-pub --timeout 60s --reporter expanded` passed all 270 tests with archived Android data enabled. New tests cover the reported magnitudes, invalid parameters, independent manual persistence, live preview, filter rejection and recovery through the existing estimators.
+- `flutter build apk --debug --no-pub` succeeded. Gradle assembled in 24.9 seconds. `apksigner` verified the v2 signature on `build/app/outputs/flutter-apk/app-debug.apk`. SHA-256 `3918B12A37924B927B0F684348AEF9E338F7BF9664175F31162895D42CE3FDB5`.
+- On-site confirmation remains open. Record B1 RSSI at measured 1 m and 5 m and compare line-of-sight and body-obstructed trials. Check other-beacon coverage when B1 is excluded, and compare recovery and starting position with an independently measured manual fit. [Physical protocol](TESTING.md#distance-profiles)
+
+## Experimental Step-Priority positioning for 14 Dec 2026
+
+- Added a persisted opt-in mode and correction validation settings in `lib/config/positioning_options.dart` and the existing Positioning page. Normal remains the default. Step-Priority uses fixed 0.50 m accepted-step displacements from recent BLE travel direction. The marker holds if direction is unavailable, and corridor boundaries limit the last displacement.
+- Updated the existing BLE and fusion controllers and the scalar fusion service. Initial acquisition uses usable calibrated ranges before the distance limiter, then seeds each beacon’s limiter from its current range. In live tracking, BLE confirms confidence or accumulates independent correction evidence. A correction needs at least two usable contributors and three independent, consistent rounds over the configured duration. The shared position, lifecycle, RSSI filters, step detector and calibration data remain in the existing pipeline.
+- Positioning Monitor and System Test show correction decisions, with Positioning Monitor export including the observed disagreement, independent rounds, time span and applied correction. [Mode settings and field protocol](STEP_POSITION_INTEGRATION.md#step-priority-experimental)
+- Scoped `dart format` exited 0. `flutter analyze --no-pub` found no issues and `flutter test --no-pub --timeout 60s --reporter expanded` passed all 277 tests with archived Android replays enabled. Seven new tests exercise fresh origin and resume, both signed directions, exact displacement and boundary clipping, initial range filter bypass and reseeding, delayed and rejected corrections, cooldown and Normal recovery.
+- `flutter build apk --debug --no-pub` succeeded. Gradle assembled the build in 14.5 seconds. Android `apksigner` verified the v2 signature on `build/app/outputs/flutter-apk/app-debug.apk`. SHA-256 `328A139FAC6EEB500223D1C3789EFFE999BF4B1EC71A6A7C06977E858E8E20D6`.
+- Field checks remain open for direction acquisition and reversal, weak BLE near the ends, stationary obstruction, missed steps, correction latency and screen-off relocalization. [Physical protocol](TESTING.md#experimental-step-priority)
+
+## Nearest-beacon and two-beacon ratio estimates for 14 Dec 2026
+
+- Added **Nearest Beacon Distance** and relabelled the saved ratio option **Two-Beacon Distance Ratio**. Positioning settings keep **Normal** as the default. Both pair methods use the existing calibrated and filtered BLE ranges, quality gates, and the same production fusion controller in Normal and Step-Priority positioning modes.
+- The shared pair estimator uses a 0.35 m selection margin and two timestamp-independent rounds to replace a usable pair. The nearest method also retains its endpoint reference through near ties. A bounded range-closure penalty and the existing range checks allow provisional estimates with reduced confidence. The Positioning Monitor reports the actual weighted pair, nearest and retained references, segment, estimate, confidence and clamping. [Algorithms and diagnostics](STEP_POSITION_INTEGRATION.md#beacon-pair-position-estimates)
+- Main changes are in `lib/engine/localization/nearest_two_beacon_estimator.dart`, the existing corridor and BLE reliability integration, positioning options and the Positioning Monitor. Added same-input comparisons and regression coverage for segment bounds, stale or excessive ranges, pair changes, persistence, and both methods in Step-Priority acquisition and correction.
+- Scoped `dart format` exited 0 and `flutter analyze --no-pub` found no issues. `flutter test --no-pub --timeout 60s --reporter expanded` passed all 284 tests with archived Android replays enabled. `flutter build apk --debug --no-pub` succeeded in 9.5 seconds of Gradle assembly. `apksigner` verified the APK v2 signature. SHA-256 `86E9FB9D2DC0BA8E67087EBD2DCC4370649130EA5062F9E53BE8D7C105AAF177`.
+- Field validation remains open for pair switches near B2, sustained and temporary beacon loss, the stability of clamped fixes, and positioning error at surveyed marks. [Physical checks](TESTING.md#distance-filtering-nearest-two-estimation-and-stationary-hold)
+
+## Simple Two-Beacon Tracking, Heading Alignment and navigation for 15 Dec 2026
+
+- A dedicated 500 ms timer in the existing positioning controller moves a Simple-mode marker at most 0.50 m toward the newest two-beacon ratio target. The saved marker stays visible after restart and when a usable pair drops out. The toggle leaves the competing preferences in local storage. [Mode and field checks](STEP_POSITION_INTEGRATION.md#simple-two-beacon-tracking)
+- Heading Alignment opens independently of live data and BLE. The foreground Android sensor stream now reports the magnetometer alongside the existing motion sensors. Dart checks reported accuracy, sensor ages and plausible gravity and magnetic strength before using the fallback. Manual alignment uses the existing saved map offset. Tests cover no-sensor access, fallback, primary sensor precedence and independence from the BLE session.
+- The shipped floor plan has six configured source-opening references. The loader previously checked their IDs without using them to build route access. After corridor alignment, the existing doorway coordinate is usable when the named room matches the floor-plan geometry and the projection passes the wall check. Explicit entrance assignments still take precedence. The remaining rooms need verified entrances. No map or beacon coordinates were added or edited.
+- Routes now use valid displayed estimates even when movement confidence is reduced. Temporary loss preserves the route and last distance. Arrival needs a displayed position within 0.50 m and three fresh qualifying BLE rounds spanning at least 1.2 seconds. The quality thresholds are 0.40 confidence and 1.5 m uncertainty. These thresholds require physical calibration. [Navigation field checks](TESTING.md#simple-tracking-room-routes-and-heading)
+- Scoped `dart format` exited 0. `flutter analyze --no-pub` found no issues. `flutter test --no-pub --timeout 60s --reporter expanded` passed all 292 tests with archived Android replays enabled. The suite includes eight added tests for fixed updates, pair changes, restart and mode restoration, heading fallback and offline manual alignment, configured doorway projection and BLE-only navigation.
+- `flutter build apk --debug --no-pub` succeeded in 43.8 seconds of Gradle assembly. Android `apksigner` verified the v2 signature on `build/app/outputs/flutter-apk/app-debug.apk`. SHA-256 `D51749721760DEA10E3B0481B3564418F7A28C390A6EEA50693B4EA12D996A69`. Physical BLE, compass and doorway trials remain open.
 
 ## Session record template
 Date / commit / phase:

@@ -2,6 +2,26 @@ import '../../engine/motion/motion_processor.dart';
 
 enum SensorAvailability { missing, available, streaming, failed }
 
+typedef HeadingDiagnostics = ({
+  SensorAvailability? rotationVector,
+  SensorAvailability? accelerometer,
+  SensorAvailability? magnetometer,
+  int? rotationAccuracy,
+  int? magneticAccuracy,
+  double? rotationErrorDegrees,
+  String? source,
+});
+
+const HeadingDiagnostics noHeadingDiagnostics = (
+  rotationVector: null,
+  accelerometer: null,
+  magnetometer: null,
+  rotationAccuracy: null,
+  magneticAccuracy: null,
+  rotationErrorDegrees: null,
+  source: null,
+);
+
 sealed class MotionEvent {
   const MotionEvent(this.clockNanos);
 
@@ -37,10 +57,16 @@ class MotionState extends MotionEvent {
 }
 
 class MotionBatch extends MotionEvent {
-  const MotionBatch(super.clockNanos, this.session, this.samples);
+  const MotionBatch(
+    super.clockNanos,
+    this.session,
+    this.samples, {
+    this.bridgeBatchId,
+  });
 
   final int session;
   final List<MotionSample> samples;
+  final int? bridgeBatchId;
 
   /// Use rotation and gyro before acceleration on ties. Most batches already
   /// arrive in order, so allocate a sorted copy only for an inversion.

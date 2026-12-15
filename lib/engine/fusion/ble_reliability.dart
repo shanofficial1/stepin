@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
+import '../../config/positioning_options.dart';
 import '../../config/site_config.dart';
 import '../localization/corridor_localizer.dart';
+import '../localization/nearest_two_beacon_estimator.dart';
 import '../rssi/log_distance_ranging.dart';
 import '../rssi/rssi_filter.dart';
 import 'sensor_fusion_service.dart';
@@ -11,11 +13,14 @@ typedef BeaconReliability = ({
   double weight,
   double? residualDb,
   double? varianceDbSquared,
+  bool extrapolated,
+  double signalConfidence,
 });
 typedef FusionRadio = ({
   CorridorEstimate estimate,
   FusionBleMeasurement? measurement,
   int availableBeacons,
+  List<String> usedBeaconIds,
   Map<String, BeaconReliability> beacons,
 });
 
@@ -29,6 +34,7 @@ final class BleReliabilitySettings {
     this.freshness = const Duration(milliseconds: 2200),
     this.locationVarianceFloor = 0.09,
     this.maximumLocationVariance = 9,
+    this.minimumContributors = 1,
   });
 
   final double residualFloorDb,
@@ -37,6 +43,7 @@ final class BleReliabilitySettings {
       recoverSeconds;
   final double minimumWeight, locationVarianceFloor, maximumLocationVariance;
   final Duration freshness;
+  final int minimumContributors;
 }
 
 /// Uses fit residuals and the local RSSI slope along the surveyed corridor.
@@ -73,8 +80,10 @@ final class BleReliabilityEstimator {
   final CorridorLocalizer localizer;
   final BleReliabilitySettings settings;
   final _anchors = <String, _Anchor>{};
+  final _pairSelection = BeaconPairSelection();
 
   void reset() {
+    _pairSelection.reset();
     for (final anchor in _anchors.values) {
       anchor.health = 1;
       anchor.lastSample = null;
@@ -88,13 +97,15 @@ final class BleReliabilityEstimator {
     required double? predictedMetres,
     required double Function(String) varianceFor,
     required bool Function(String) isOutlier,
+    bool unfiltered = false,
+    Map<String, FilteredRssi>? positionReadings,
+    Map<String, BeaconDistance>? nearestTwoReadings,
+    PositionEstimationMode pairMethod = PositionEstimationMode.nearestTwo,
   }) {
     final diagnostics = <String, BeaconReliability>{};
     final weights = <String, double>{};
     var weighted = false;
     var available = 0;
-    var newest = 0;
-    var oldest = nowMicros;
     final window = settings.freshness.inMicroseconds;
     for (final MapEntry(key: id, value: anchor) in _anchors.entries) {
       final reading = readings[id];
@@ -107,13 +118,14 @@ final class BleReliabilityEstimator {
           weight: 0,
           residualDb: null,
           varianceDbSquared: null,
+          extrapolated: false,
+          signalConfidence: 0,
         );
         continue;
       }
       available++;
-      oldest = math.min(oldest, reading.timestampMicros);
-      newest = math.max(newest, reading.timestampMicros);
-      final variance = math.max(0.0, varianceFor(id));
+      final rangeRejected = !anchor.model.isUsableRssi(reading.rssiDbm);
+      final variance = unfiltered ? 0.0 : math.max(0.0, varianceFor(id));
       final expected = predictedMetres == null
           ? null
           : anchor.expectedAt(predictedMetres);
@@ -132,12 +144,14 @@ final class BleReliabilityEstimator {
           globalResidual < -threshold &&
           (residual == null || residual < -threshold);
       final last = anchor.lastSample;
-      if (last == null || reading.timestampMicros > last) {
+      if (!unfiltered && (last == null || reading.timestampMicros > last)) {
         anchor.lastSample = reading.timestampMicros;
         final deltaSeconds = last == null
             ? 0.15
             : ((reading.timestampMicros - last) * 1e-6).clamp(0.0, 1.0);
-        final target = attenuated || outlying ? settings.minimumWeight : 1.0;
+        final target = rangeRejected || attenuated || outlying
+            ? settings.minimumWeight
+            : 1.0;
         final timeConstant = target < anchor.health
             ? settings.degradeSeconds
             : settings.recoverSeconds;
@@ -145,11 +159,29 @@ final class BleReliabilityEstimator {
             (1 - math.exp(-deltaSeconds / timeConstant)) *
             (target - anchor.health);
       }
+      if (rangeRejected) {
+        diagnostics[id] = (
+          available: true,
+          weight: 0,
+          residualDb: residual ?? globalResidual,
+          varianceDbSquared: variance,
+          extrapolated: true,
+          signalConfidence: 0,
+        );
+        weights[id] = 0;
+        weighted = true;
+        continue;
+      }
       final noiseWeight =
           1 / (1 + variance / (anchor.noiseDb * anchor.noiseDb * 2));
       final ageWeight = 1 - 0.55 * age / window;
+      final extrapolated = anchor.model.isExtrapolatedRssi(reading.rssiDbm);
       final weight =
-          (anchor.health * noiseWeight * ageWeight * (outlying ? 0.6 : 1))
+          ((unfiltered ? 1 : anchor.health) *
+                  noiseWeight *
+                  ageWeight *
+                  (outlying ? 0.6 : 1) *
+                  (extrapolated ? 0.5 : 1))
               .clamp(settings.minimumWeight, 1.0);
       weights[id] = weight;
       weighted = weighted || weight < 0.85;
@@ -158,24 +190,62 @@ final class BleReliabilityEstimator {
         weight: weight,
         residualDb: residual ?? globalResidual,
         varianceDbSquared: variance,
+        extrapolated: extrapolated,
+        signalConfidence: (unfiltered ? 1 : anchor.health) * noiseWeight,
       );
     }
-    final estimate = weighted || available != readings.length
-        ? localizer.estimateWeighted(
-            readings,
-            nowMicros: nowMicros,
-            freshnessWindow: settings.freshness,
-            weights: weights,
-          )
-        : raw;
+    final CorridorEstimate estimate;
+    if (nearestTwoReadings != null) {
+      estimate = localizer.estimateNearestTwo(
+        {
+          for (final entry in nearestTwoReadings.entries)
+            if ((weights[entry.key] ?? 0) > settings.minimumWeight)
+              entry.key: entry.value,
+        },
+        nowMicros: nowMicros,
+        freshnessWindow: settings.freshness,
+        method: pairMethod,
+        selection: _pairSelection,
+      );
+    } else if (weighted || available != readings.length) {
+      estimate = localizer.estimateWeighted(
+        positionReadings ?? readings,
+        nowMicros: nowMicros,
+        freshnessWindow: settings.freshness,
+        weights: weights,
+      );
+    } else {
+      estimate = raw;
+    }
     final position = estimate.positionMeters;
     FusionBleMeasurement? measurement;
-    if (estimate.status == CorridorEstimateStatus.reliable &&
+    final usedIds = <String>[];
+    if (nearestTwoReadings != null) {
+      if (estimate.nearestTwo case final pair?) {
+        final stamps = pair.contributors.values;
+        final a = weights[pair.contributors.keys.first]!;
+        final b = weights[pair.contributors.keys.last]!;
+        usedIds.addAll(pair.contributors.keys);
+        final weight = (a + b) / 2;
+        final variance = pair.variance / weight;
+        if (variance <= settings.maximumLocationVariance) {
+          measurement = (
+            metres: pair.metres,
+            variance: variance,
+            reliability: pair.confidence * math.sqrt(weight),
+            oldestNanos: stamps.reduce(math.min) * 1000,
+            newestNanos: stamps.reduce(math.max) * 1000,
+          );
+        }
+      }
+    } else if (estimate.status == CorridorEstimateStatus.reliable &&
         position != null) {
       var information = 0.0;
       var influence = 0.0;
       var used = 0;
-      for (final id in estimate.contributors.keys) {
+      var newest = 0, oldest = nowMicros;
+      for (final MapEntry(key: id, value: stamp)
+          in estimate.contributors.entries) {
         final anchor = _anchors[id];
         final weight = weights[id];
         if (anchor == null ||
@@ -183,11 +253,16 @@ final class BleReliabilityEstimator {
             weight <= settings.minimumWeight) {
           continue;
         }
-        information += weight * anchor.informationAt(position);
+        final leverage = anchor.informationAt(position);
+        if (leverage <= 0) continue;
+        information += weight * leverage;
         influence += weight;
         used++;
+        usedIds.add(id);
+        oldest = math.min(oldest, stamp);
+        newest = math.max(newest, stamp);
       }
-      if (used > 0 && information > 0) {
+      if (used >= settings.minimumContributors && information > 0) {
         final span = estimate.compatibleSpanMeters ?? 0;
         final residual = estimate.maxResidualInNoiseUnits ?? 0;
         final variance =
@@ -218,6 +293,7 @@ final class BleReliabilityEstimator {
       estimate: estimate,
       measurement: measurement,
       availableBeacons: available,
+      usedBeaconIds: usedIds,
       beacons: diagnostics,
     );
   }

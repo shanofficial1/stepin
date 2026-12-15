@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../config/navigation_tuning.dart';
 import '../../config/site_config.dart';
 import '../../engine/navigation/destination_service.dart';
 import '../../engine/navigation/route_calculation_service.dart';
@@ -19,6 +22,14 @@ class CorridorMap extends StatefulWidget {
     this.heldPositionAge,
     this.showGeometry = false,
     this.showBeacons = false,
+    this.showBeaconLabels,
+    this.showBeaconCircles,
+    this.phoneHeading,
+    this.headingOffset,
+    this.animatePosition = true,
+    this.simpleTracking = false,
+    this.showPath = false,
+    this.tuning,
     this.inspectedPoint,
     this.onMapPick,
     super.key,
@@ -33,6 +44,13 @@ class CorridorMap extends StatefulWidget {
   final ValueListenable<double?>? reliablePositionMeters;
   final ValueListenable<Duration?>? heldPositionAge;
   final bool showGeometry, showBeacons;
+  final bool? showBeaconLabels, showBeaconCircles;
+  final ValueListenable<double?>? phoneHeading;
+  final double? headingOffset;
+  final bool animatePosition;
+  final bool simpleTracking;
+  final bool showPath;
+  final NavigationTuning? tuning;
   final MapPixel? inspectedPoint;
   final ValueChanged<MapPick>? onMapPick;
 
@@ -90,9 +108,11 @@ class _CorridorMapState extends State<CorridorMap>
     final displayed = _displayedPosition.value;
     if (target == null ||
         displayed == null ||
+        !widget.animatePosition ||
         _reduceMotion ||
         widget.heldPositionAge?.value != null ||
-        (!_markerMotion.isAnimating &&
+        (widget.tuning == null &&
+            !_markerMotion.isAnimating &&
             (target - displayed).abs() >
                 MapViewportSettings.markerReanchorMeters)) {
       _markerMotion.stop();
@@ -103,6 +123,18 @@ class _CorridorMapState extends State<CorridorMap>
       _markerMotion.stop();
       return;
     }
+    if (widget.tuning != null) {
+      if (!widget.simpleTracking &&
+          ((_markerMotion.isAnimating && (target - _markerTo).abs() < .10) ||
+              (!_markerMotion.isAnimating &&
+                  (target - displayed).abs() < .045))) {
+        return;
+      }
+      _markerMotion.duration =
+          (target - displayed).abs() > MapViewportSettings.markerReanchorMeters
+          ? const Duration(milliseconds: 520)
+          : widget.tuning!.markerDuration;
+    }
     _markerFrom = displayed;
     _markerTo = target;
     _markerMotion.forward(from: 0);
@@ -110,6 +142,7 @@ class _CorridorMapState extends State<CorridorMap>
 
   void _onHeldPosition() {
     if (widget.heldPositionAge?.value != null) {
+      if (widget.simpleTracking) return;
       _markerMotion.stop();
       _displayedPosition.value = _acceptedPosition;
     } else {
@@ -174,6 +207,9 @@ class _CorridorMapState extends State<CorridorMap>
       widget.heldPositionAge?.addListener(_onHeldPosition);
       _onHeldPosition();
     }
+    if (oldWidget.animatePosition != widget.animatePosition) {
+      _onAcceptedPosition();
+    }
     final destination = widget.destination;
     final camera = _camera;
     if (camera == null ||
@@ -212,6 +248,8 @@ class _CorridorMapState extends State<CorridorMap>
     final safeArea = MediaQuery.paddingOf(context);
     final colors = Theme.of(context).colorScheme;
     final mapAvailable = widget.site.floorPlan == null || _floorPlan != null;
+    final labels = widget.showBeaconLabels ?? widget.showBeacons;
+    final circles = widget.showBeaconCircles ?? widget.showBeacons;
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = constraints.biggest;
@@ -220,6 +258,8 @@ class _CorridorMapState extends State<CorridorMap>
           size,
           safeArea,
           widget.site.corridor.lengthMeters,
+          minZoom: widget.tuning?['minZoom'] ?? MapViewportSettings.minZoom,
+          maxZoom: widget.tuning?['maxZoom'] ?? MapViewportSettings.maxZoom,
           fitBounds: widget.site.floorPlan == null
               ? null
               : _projection.imageBounds,
@@ -276,7 +316,9 @@ class _CorridorMapState extends State<CorridorMap>
                     ),
                     if (_floorPlan != null &&
                         (widget.showGeometry ||
-                            widget.showBeacons ||
+                            labels ||
+                            circles ||
+                            widget.showPath ||
                             widget.inspectedPoint != null))
                       RepaintBoundary(
                         child: CustomPaint(
@@ -286,7 +328,9 @@ class _CorridorMapState extends State<CorridorMap>
                             pose: _pose,
                             projection: _projection,
                             geometry: widget.showGeometry,
-                            beacons: widget.showBeacons,
+                            corridor: widget.showPath,
+                            labels: labels,
+                            circles: circles,
                             inspectedPoint: widget.inspectedPoint,
                           ),
                         ),
@@ -312,6 +356,9 @@ class _CorridorMapState extends State<CorridorMap>
                           projection: _projection,
                           position: _displayedPosition,
                           heldPositionAge: widget.heldPositionAge,
+                          heading: widget.phoneHeading,
+                          headingOffset: widget.headingOffset,
+                          showHeadingWhenHeld: widget.simpleTracking,
                           available: mapAvailable,
                         ),
                       ),
@@ -562,8 +609,13 @@ class _PositionPainter extends CustomPainter {
     required this.projection,
     required this.position,
     required this.heldPositionAge,
+    required this.heading,
+    required this.headingOffset,
+    required this.showHeadingWhenHeld,
     required this.available,
-  }) : super(repaint: Listenable.merge([pose, position, heldPositionAge]));
+  }) : super(
+         repaint: Listenable.merge([pose, position, heldPositionAge, heading]),
+       );
 
   final CorridorCamera camera;
   final ValueListenable<CameraPose> pose;
@@ -571,6 +623,9 @@ class _PositionPainter extends CustomPainter {
   final ValueListenable<double?> position;
   final ValueListenable<Duration?>? heldPositionAge;
   final bool available;
+  final ValueListenable<double?>? heading;
+  final double? headingOffset;
+  final bool showHeadingWhenHeld;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -585,6 +640,31 @@ class _PositionPainter extends CustomPainter {
       view,
     );
     final held = heldPositionAge?.value != null;
+    final bearing = heading?.value;
+    final offset = headingOffset;
+    if ((!held || showHeadingWhenHeld) && bearing != null && offset != null) {
+      final centre = (bearing + offset - 90) * math.pi / 180;
+      const spread = math.pi / 5;
+      final cone = Path()
+        ..moveTo(start.dx, start.dy)
+        ..arcTo(
+          Rect.fromCircle(center: start, radius: 52),
+          centre - spread / 2,
+          spread,
+          false,
+        )
+        ..close();
+      canvas.drawPath(
+        cone,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              MapViewportSettings.userMarkerColor.withValues(alpha: .36),
+              MapViewportSettings.userMarkerColor.withValues(alpha: 0),
+            ],
+          ).createShader(Rect.fromCircle(center: start, radius: 52)),
+      );
+    }
     const radius = MapViewportSettings.userMarkerRadius;
     canvas.drawCircle(start, radius + 2, Paint()..color = Colors.white);
     canvas.drawCircle(
@@ -604,6 +684,9 @@ class _PositionPainter extends CustomPainter {
       old.projection != projection ||
       old.position != position ||
       old.heldPositionAge != heldPositionAge ||
+      old.heading != heading ||
+      old.headingOffset != headingOffset ||
+      old.showHeadingWhenHeld != showHeadingWhenHeld ||
       old.available != available;
 }
 
@@ -626,14 +709,16 @@ class _ConfigurationPainter extends CustomPainter {
     required this.pose,
     required this.projection,
     required this.geometry,
-    required this.beacons,
+    required this.corridor,
+    required this.labels,
+    required this.circles,
     required this.inspectedPoint,
   }) : super(repaint: pose);
 
   final CorridorCamera camera;
   final ValueListenable<CameraPose> pose;
   final FloorPlanProjection projection;
-  final bool geometry, beacons;
+  final bool geometry, labels, circles, corridor;
   final MapPixel? inspectedPoint;
 
   @override
@@ -643,7 +728,7 @@ class _ConfigurationPainter extends CustomPainter {
     final paint = Paint()..strokeWidth = 2;
     Offset at(MapPixel point) =>
         camera.screenPoint(projection.sceneAtSvg(point), view);
-    if (geometry) {
+    if (geometry || corridor) {
       if (site.hasCorridorAlignment) {
         paint.color = Colors.blueGrey;
         canvas.drawLine(
@@ -658,6 +743,8 @@ class _ConfigurationPainter extends CustomPainter {
         paint.color = Colors.blueGrey;
         canvas.drawLine(at(guide.overlap.start), at(guide.overlap.end), paint);
       }
+    }
+    if (geometry) {
       paint.color = Colors.deepOrange;
       for (final opening
           in site.floorPlan?.openings.values ?? const <MapSegment>[]) {
@@ -673,7 +760,7 @@ class _ConfigurationPainter extends CustomPainter {
         canvas.drawCircle(at(point), 4, paint);
       }
     }
-    if (beacons && site.hasCorridorAlignment) {
+    if ((labels || circles) && site.hasCorridorAlignment) {
       for (final beacon in site.beacons.where((beacon) => beacon.enabled)) {
         final svg = projection.svgAtSite((
           x: beacon.position.x,
@@ -685,7 +772,8 @@ class _ConfigurationPainter extends CustomPainter {
         }
         final point = at(svg);
         paint.color = Colors.deepPurple;
-        canvas.drawCircle(point, 5, paint);
+        if (circles) canvas.drawCircle(point, 5, paint);
+        if (!labels) continue;
         final label = TextPainter(
           text: TextSpan(
             text:
@@ -724,6 +812,8 @@ class _ConfigurationPainter extends CustomPainter {
       old.pose != pose ||
       old.projection != projection ||
       old.geometry != geometry ||
-      old.beacons != beacons ||
+      old.corridor != corridor ||
+      old.labels != labels ||
+      old.circles != circles ||
       old.inspectedPoint != inspectedPoint;
 }

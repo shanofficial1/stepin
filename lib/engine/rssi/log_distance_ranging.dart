@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 
+import '../../config/distance_calibration.dart';
 import '../../config/site_config.dart';
 
 typedef DistanceEstimate = ({double metres, bool outsideCalibrationRange});
+typedef BeaconDistance = ({DistanceEstimate estimate, int timestampMicros});
 
 /// Uses one beacon's externally fitted R1 parameters.
 final class LogDistanceRanging {
@@ -19,9 +21,8 @@ final class LogDistanceRanging {
         max > min;
     if ((!validInterval &&
             !(model.provisional && min == null && max == null)) ||
-        !model.referenceRssiDbm.isFinite ||
-        !model.pathLossExponent.isFinite ||
-        model.pathLossExponent <= 0 ||
+        !isValidCalibrationReference(model.referenceRssiDbm) ||
+        !isValidRangingExponent(model.pathLossExponent) ||
         !model.rssiNoiseDb.isFinite ||
         model.rssiNoiseDb < 0) {
       return null;
@@ -32,6 +33,7 @@ final class LogDistanceRanging {
   LogDistanceRanging._(this._model);
 
   final LogDistanceCalibration _model;
+  LogDistanceCalibration get calibration => _model;
 
   // Provisional fits have no surveyed interval. One metre is the reference
   // in the supplied model and prevents an unmeasured near-field singularity.
@@ -39,13 +41,42 @@ final class LogDistanceRanging {
   double get maximumModelDistance =>
       _model.maxDistanceMeters ?? double.infinity;
 
+  /// Reject gross extrapolation for positioning and retain the result for
+  /// diagnostics. Longer measured deployments retain their calibrated range.
+  double get maximumUsableDistance =>
+      math.max(25, _model.maxDistanceMeters ?? 0);
+
+  late final _weakestUsableRssi =
+      equivalentRssiDbm(maximumUsableDistance) ?? double.negativeInfinity;
+
+  bool isUsableRssi(double rssiDbm) =>
+      _validRssi(rssiDbm) && rssiDbm >= _weakestUsableRssi;
+
+  bool isUsableDistance(double metres) =>
+      metres.isFinite && metres > 0 && metres <= maximumUsableDistance;
+
+  late final _strongestCalibratedRssi = predictRssiDbm(minimumModelDistance);
+  late final _weakestCalibratedRssi = predictRssiDbm(maximumModelDistance);
+
+  bool isExtrapolatedRssi(double rssiDbm) {
+    final strongest = _strongestCalibratedRssi;
+    final weakest = _weakestCalibratedRssi;
+    return strongest != null &&
+        weakest != null &&
+        (rssiDbm > strongest || rssiDbm < weakest);
+  }
+
   /// Forward prediction within the model's operational bounds.
   double? predictRssiDbm(double metres) {
-    if (!metres.isFinite ||
-        metres < minimumModelDistance ||
-        metres > maximumModelDistance) {
+    if (metres < minimumModelDistance || metres > maximumModelDistance) {
       return null;
     }
+    return equivalentRssiDbm(metres);
+  }
+
+  /// Represents a post-conversion distance in the existing RSSI-domain grid.
+  double? equivalentRssiDbm(double metres) {
+    if (!metres.isFinite || metres <= 0) return null;
     final rssi =
         _model.referenceRssiDbm -
         10 * _model.pathLossExponent * (math.log(metres) / math.ln10);
@@ -53,7 +84,7 @@ final class LogDistanceRanging {
   }
 
   DistanceEstimate? estimate(double filteredRssiDbm) {
-    if (!filteredRssiDbm.isFinite) return null;
+    if (!_validRssi(filteredRssiDbm)) return null;
     final exponent =
         (_model.referenceRssiDbm - filteredRssiDbm) /
         (10 * _model.pathLossExponent);
@@ -62,9 +93,10 @@ final class LogDistanceRanging {
     return (
       metres: metres,
       outsideCalibrationRange:
-          _model.provisional ||
-          metres < minimumModelDistance ||
-          metres > maximumModelDistance,
+          _model.provisional || isExtrapolatedRssi(filteredRssiDbm),
     );
   }
+
+  bool _validRssi(double rssiDbm) =>
+      rssiDbm.isFinite && rssiDbm >= -127 && rssiDbm <= 0;
 }

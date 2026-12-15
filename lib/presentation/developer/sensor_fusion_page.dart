@@ -449,6 +449,38 @@ class _SensorFusionPageState extends State<SensorFusionPage> {
     final measurement = quality?.measurement;
     return [
       Text('Tracking · ${controller.trackingStatus}'),
+      if (controller.scanner.calibrationMode case final mode?)
+        Text('Distance calibration · ${mode.label}'),
+      Text(
+        controller.usesRelaxedDetector
+            ? 'Navigation detector · Relaxed Adaptive'
+            : 'Navigation detector · Revision 2',
+      ),
+      Text(
+        'Production direction · ${switch (controller.corridorDirection.name) {
+          'towardB1' => 'Toward B1',
+          'towardB3' => 'Toward B3',
+          'stationary' => 'Stationary',
+          _ => 'Uncertain',
+        }} · Confidence ${_value(controller.directionEvidence?.confidence)}',
+      ),
+      Text(
+        'Last saved reliable position · ${_value(controller.savedPosition?.metres, 'm')}',
+      ),
+      Text(
+        'Pending correction · ${_value(service.pendingCorrectionMetres, 'm')}',
+      ),
+      if (controller.usesStepPriority)
+        Text(
+          'Step-Priority · ${service.stepPriorityCorrectionReason?.label ?? 'Waiting for BLE'} · ${service.stepPriorityValidationRounds} independent rounds',
+        ),
+      Text(
+        'Relocalization · ${service.relocalizing
+            ? controller.acquisitionStatus.value.label
+            : controller.active
+            ? 'ready'
+            : 'paused'}',
+      ),
       Text(
         'Candidates · ${steps + rejects + pending} total · $pending pending',
       ),
@@ -549,6 +581,8 @@ class _SensorFusionPageState extends State<SensorFusionPage> {
       '$id · RSSI ${_value(reading?.rssiDbm.toDouble(), 'dBm')} · '
       'Filtered ${_value(reading?.filteredRssiDbm, 'dBm')} · '
       '$rangeLabel ${_value(reading?.distance?.metres, 'm')} · '
+      '${reading?.distance?.outsideCalibrationRange == true && !controller.scanner.hasProvisionalCalibration(id) ? 'Extrapolated · ' : ''}'
+      'Raw range ${_value(reading?.rawDistance?.metres, 'm')}${reading?.rawDistance?.outsideCalibrationRange == true && !controller.scanner.hasProvisionalCalibration(id) ? ' (extrapolated)' : ''} · '
       '${reading?.isFresh == true ? 'fresh' : 'stale or missing'} · '
       'Age ${_value(reading?.age.inMilliseconds.toDouble(), 'ms')} · '
       'Weight ${_value(quality?.weight)}',
@@ -581,6 +615,7 @@ String _reason(FusionDecision decision) => switch (decision) {
   FusionDecision.weakRadio => 'BLE reliability below threshold',
   FusionDecision.dependentRound =>
     'BLE observations overlap or are too close together',
+  FusionDecision.radioLaggingStep => 'BLE is still near the pre-step position',
   FusionDecision.oldEvent => 'Expired or out-of-order evidence',
   FusionDecision.paused => 'Acquisition paused',
 };

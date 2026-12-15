@@ -1,0 +1,17 @@
+evaluation,model,trials,walking_expected,walking_count,stationary_false,absolute_error,exact,mae
+new_LOTO,peak_threshold,19,83,0,38,121,8,6.37
+new_LOTO,positive_OCSVM,19,83,37,5,59,6,3.11
+new_LOTO,positive_DTW,19,83,0,4,87,8,4.58
+new_LOTO,weak_RF,19,83,53,31,93,6,4.89
+new_LOTO,count_logistic,19,83,47,91,147,3,7.74
+new_LOTO,native,19,83,31,61,113,2,5.95
+archive_all,peak_threshold,26,84,0,1,85,13,3.27
+archive_all,positive_OCSVM,26,84,48,21,73,10,2.81
+archive_all,positive_DTW,26,84,2,0,82,14,3.15
+archive_all,weak_RF,26,84,60,16,44,12,1.69
+archive_all,count_logistic,26,84,17,57,124,8,4.77
+archive_explicit,peak_threshold,16,81,0,1,82,5,5.12
+archive_explicit,positive_OCSVM,16,81,46,13,64,4,4.0
+archive_explicit,positive_DTW,16,81,2,0,79,6,4.94
+archive_explicit,weak_RF,16,81,59,14,40,5,2.5
+archive_explicit,count_logistic,16,81,17,46,110,4,6.88

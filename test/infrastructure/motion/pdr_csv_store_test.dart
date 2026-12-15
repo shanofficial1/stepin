@@ -1,10 +1,56 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:way/infrastructure/motion/pdr_csv_store.dart';
 import 'package:way/infrastructure/motion/positioning_trace.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'positioning monitor exports its own saved production trace as CSV',
+    () async {
+      final folder = await Directory.systemTemp.createTemp(
+        'way-positioning-monitor-',
+      );
+      addTearDown(() async {
+        await for (final entity in folder.list()) {
+          await entity.delete();
+        }
+        await folder.delete();
+      });
+      const channel = MethodChannel('com.way.indoornav.way/motion/files');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      String? exported;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'positioningMonitorDirectory') return folder.path;
+        expect(call.method, 'exportPositioningMonitor');
+        exported = call.arguments as String;
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final store = DiagnosticCsvStore<DiagnosticCsvTrial>(
+        DiagnosticCsvKind.monitor,
+      );
+      final trace = PositioningTrace(DateTime.utc(2026, 12, 13), 1100);
+      trace.record('position_snapshot', 1150, {
+        'fused_m': 2.5,
+        'actual_m': 3,
+        'absolute_error_m': .5,
+      });
+      final trial = trace.finish(DiagnosticCsvKind.monitor, 1200, 'stop');
+      await store.save(trial);
+      expect((await store.list()).single.id, trial.id);
+      expect(await store.export(trial.id), isTrue);
+      expect(exported, trial.id);
+      final csv = await folder.list().cast<File>().single.then(
+        (file) => file.readAsString(),
+      );
+      expect(csv, contains('2,"position_snapshot",1100,1150,2.5,3,0.5'));
+    },
+  );
   test(
     'bounded system trace retains exact times, labels and limit reason',
     () async {

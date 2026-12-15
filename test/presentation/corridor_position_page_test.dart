@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:way/app/ble_scan_controller.dart';
 import 'package:way/app/corridor_position_controller.dart';
@@ -9,6 +11,8 @@ import 'package:way/config/site_config.dart';
 import 'package:way/engine/localization/corridor_fix_gate.dart';
 import 'package:way/engine/localization/corridor_localizer.dart';
 import 'package:way/infrastructure/ble/ble_scanner.dart';
+import 'package:way/engine/pdr/beacon_direction.dart';
+import 'package:way/infrastructure/navigation_store.dart';
 
 import '../fixtures/corridor_localization_replay.dart';
 
@@ -18,6 +22,50 @@ void main() {
   setUpAll(() async {
     site = await loadSyntheticCorridor();
   });
+
+  testWidgets(
+    'submission app holds the restored marker until repeated fresh BLE fixes',
+    (tester) async {
+      const channel = MethodChannel('com.way.indoornav.way/map_references');
+      final scanner = _Scanner();
+      final snapshot = PositionSnapshot(
+        metres: 5,
+        timestamp: DateTime.utc(2026, 12, 13),
+        confidence: .7,
+        direction: CorridorDirection.towardB3,
+      );
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => call.method == 'readPosition'
+            ? jsonEncode(snapshot.toJson(site))
+            : null,
+      );
+      addTearDown(() async {
+        messenger.setMockMethodCallHandler(channel, null);
+        await scanner.stream.close();
+      });
+      await tester.pumpWidget(
+        WayApp(
+          loadConfig: () async => site,
+          bleScanner: scanner,
+          navigationStore: const NavigationStore(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Last known position'), findsOneWidget);
+      scanner.start();
+      scanner.advertise(site, 9, atMicros: 1200000);
+      await tester.pump(const Duration(milliseconds: 220));
+      expect(find.textContaining('Last known position'), findsOneWidget);
+      for (var i = 1; i <= 5; i++) {
+        scanner.advertise(site, 9, atMicros: 1200000 + i * 630000);
+        await tester.pump(const Duration(milliseconds: 220));
+      }
+      expect(find.textContaining('Last known position'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets(
     'fresh BLE drives the map and diagnostics on the normal app path',
@@ -144,13 +192,17 @@ class _Scanner implements BleScanner {
     ),
   );
 
-  void advertise(SiteConfig site, double positionMeters) {
+  void advertise(
+    SiteConfig site,
+    double positionMeters, {
+    int atMicros = 1000100,
+  }) {
     for (final beacon in site.beacons) {
       stream.add(
         BleAdvertisement(
           beaconId: beacon.id,
           rssiDbm: syntheticRssi(beacon, positionMeters).round(),
-          timestampMicros: 1000100,
+          timestampMicros: atMicros,
           session: 1,
         ),
       );

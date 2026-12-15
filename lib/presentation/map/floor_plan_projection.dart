@@ -31,6 +31,15 @@ final class FloorPlanProjection {
   late final double _cos = math.cos(rotation), _sin = math.sin(rotation);
   MapConfig get map => site.map;
   double get lengthMeters => site.corridor.lengthMeters;
+
+  double? get corridorHeadingDegrees {
+    final a = svgAtSite(site.corridor.start);
+    final b = svgAtSite(site.corridor.end);
+    if (a == null || b == null) return null;
+    final vector = sceneAtSvg(b) - sceneAtSvg(a);
+    return (math.atan2(vector.dx, -vector.dy) * 180 / math.pi) % 360;
+  }
+
   Offset sceneAtDistance(double metres) {
     final scale = site.hasCorridorAlignment
         ? map.longitudinalPixelsPerMeter / map.pixelsPerMeter

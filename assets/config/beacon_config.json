@@ -41,7 +41,7 @@
     {
       "id": "B3",
       "name": "Beacon 3",
-      "macAddress": "68:09:47:77:10:DE",
+      "macAddress": "B0:CB:D8:E9:02:6A",
       "positionMeters": 19.2,
       "enabled": true,
       "calibration": {

@@ -13,6 +13,7 @@ final class StepLengthSettings {
     this.maximumCoefficient = 0.85,
     this.minimumReferenceRatio = 0.70,
     this.maximumReferenceRatio = 1.40,
+    this.fixedMeters,
   });
 
   final double initialCoefficient;
@@ -24,6 +25,7 @@ final class StepLengthSettings {
   final double maximumCoefficient;
   final double minimumReferenceRatio;
   final double maximumReferenceRatio;
+  final double? fixedMeters;
 }
 
 typedef StepLength = ({double meters, double weinbergFactor, bool limited});
@@ -67,7 +69,7 @@ final class StepLengthEstimator {
       return null;
     }
     final factor = math.sqrt(math.sqrt(amplitude));
-    final meters = _coefficient * factor;
+    final meters = settings.fixedMeters ?? _coefficient * factor;
     final bounded = meters.clamp(
       settings.minimumMeters,
       settings.maximumMeters,
@@ -84,7 +86,8 @@ final class StepLengthEstimator {
     required double sumWeinbergFactors,
     required double displacementMeters,
   }) {
-    if (settings.adaptationRate == 0 ||
+    if (settings.fixedMeters != null ||
+        settings.adaptationRate == 0 ||
         stepCount < settings.minimumCalibrationSteps ||
         !sumWeinbergFactors.isFinite ||
         sumWeinbergFactors <= 0 ||

@@ -99,6 +99,7 @@ SiteConfig parseBuildingSite({
     }
   }
   ambiguous.forEach(proposals.remove);
+  final configuredOpenings = <String, String>{};
   if (deployment.value('provisionalRoomOpenings') != null) {
     final entries = deployment.object('provisionalRoomOpenings');
     for (final id in entries._values.keys) {
@@ -107,7 +108,7 @@ SiteConfig parseBuildingSite({
           !openings.containsKey(opening)) {
         entries.invalid(id, 'unknown room or source opening');
       }
-      // Legacy hints are checked above against the original geometry.
+      if (proposals[id] == opening) configuredOpenings[id] = opening;
     }
   }
   final site = SiteConfig(
@@ -153,6 +154,7 @@ SiteConfig parseBuildingSite({
       walls: walls,
       openings: openings,
       suggestedOpenings: Map.unmodifiable(proposals),
+      configuredOpenings: Map.unmodifiable(configuredOpenings),
       corridorSuggestion: _inferCorridor(walls.values, length, wallPolygons),
     ),
     alignmentIssue: 'Confirmed corridor endpoints are required',
@@ -387,14 +389,23 @@ SiteConfig applyFloorPlanReferences(
   }
 
   DestinationConfig configureRoom(DestinationConfig room) {
+    final explicit = references.optionsFor(room.id);
     final choices = [
-      for (final reference in references.optionsFor(room.id))
+      for (final reference in explicit)
         if (references.visualAlignment &&
             reference.doorId != null &&
             floor.suggestedOpenings[room.id] != reference.doorId)
           DestinationEntranceConfig(reference: reference)
         else
           entrance(reference),
+      if (floor.configuredOpenings[room.id] case final opening?
+          when explicit.isEmpty && aligned)
+        entrance(
+          EntranceReference(
+            svg: segmentMidpoint(floor.openings[opening]!),
+            doorId: opening,
+          ),
+        ),
     ];
     final accessible = choices
         .where((entrance) => entrance.accessMetres != null)

@@ -1,0 +1,16 @@
+{
+  "events": 67311,
+  "late_events": 5571,
+  "trials_with_late_events": 14,
+  "lateness_p95_ms": 4.972917,
+  "lateness_p99_ms": 9.945729,
+  "lateness_max_ms": 59.673125,
+  "late_gt_20ms": 12,
+  "late_gt_40ms": 3,
+  "late_gt_60ms": 0,
+  "arrival_p50_ms": 13.540604,
+  "arrival_p95_ms": 23.869283,
+  "arrival_p99_ms": 25.370661299999995,
+  "arrival_max_ms": 94.952847,
+  "actual_batch_fields_present": 0
+}

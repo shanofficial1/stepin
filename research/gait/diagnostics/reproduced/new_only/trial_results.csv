@@ -1,0 +1,46 @@
+evaluation,name,label,actual,native,inferred,duration,peak_threshold,positive_OCSVM,positive_DTW,weak_RF,count_logistic
+new_LOTO,walking-5b26f14e-31ea-457f-8583-695f85b043f2.jsonl,Normal walking,10,10.0,False,12.807036193,0,12,0,18,16
+new_LOTO,walking-3dc52dc0-bf53-40a7-872d-f689b860aeae.jsonl,Slow walking,10,1.0,False,15.507144109,0,0,0,0,0
+new_LOTO,walking-cba91986-a296-4a68-8ad9-ddd0550db61c.jsonl,Fast walking,10,5.0,False,8.243372393,0,0,0,7,6
+new_LOTO,walking-8243fa00-e5c8-4f49-9204-2bd77fd2a0d0.jsonl,Backward walking,10,1.0,False,9.894723381,0,6,0,4,5
+new_LOTO,walking-5cd69636-7bbc-41d3-b0c1-dade549a1cb9.jsonl,Sideways walking,10,3.0,False,11.672830413,0,9,0,17,13
+new_LOTO,walking-fead030c-f947-477c-abfc-81f14368424b.jsonl,Walking at different phone inclinations,10,5.0,False,8.951644423,0,5,0,3,3
+new_LOTO,walking-257c34cd-bb3f-404f-9abb-65c9dc0eb83a.jsonl,Single genuine step,1,1.0,False,5.507270936,0,3,0,2,2
+new_LOTO,walking-8b2a6823-166f-4275-9ba0-c6d2f1e47636.jsonl,Two genuine steps,2,1.0,False,5.341739373,0,1,0,1,1
+new_LOTO,walking-cba011de-cba2-43b5-86ce-fb842c229182.jsonl,Walking while shaking,10,2.0,False,11.583582131,0,0,0,0,0
+new_LOTO,walking-11e27198-4233-43b1-bc5c-bcd24d8e9a16.jsonl,Walking while rotating,10,2.0,False,15.0578214,0,1,0,1,1
+new_LOTO,walking-d1ea36f4-7d5d-4beb-b59b-ec0591ed7d2e.jsonl,Stationary,0,2.0,False,25.500819365,0,3,4,2,7
+new_LOTO,walking-cc1d9b1a-ef61-4199-ba5f-9e9e1477484e.jsonl,Small stationary shaking,0,1.0,False,22.104130565,0,0,0,0,2
+new_LOTO,walking-6b9c8554-9c74-43f7-9b84-25b7a928b558.jsonl,Gentle repeated stationary shaking,0,10.0,False,19.687142128,0,0,0,0,1
+new_LOTO,walking-731257e7-7ece-42ef-85e4-4db327986f56.jsonl,Large stationary shaking,0,21.0,False,21.404347752,38,0,0,28,49
+new_LOTO,walking-e44f88a9-2df5-43a3-a4a2-5dad188607dd.jsonl,Natural hand shivering,0,1.0,False,10.763694736,0,0,0,0,0
+new_LOTO,walking-a89a8129-5e9f-432b-bb86-1b040c8cecaf.jsonl,Stationary X-axis rotation,0,18.0,False,31.216462279,0,1,0,1,29
+new_LOTO,walking-9bb41d5b-5012-446a-8bed-d4857ab83706.jsonl,Stationary Y-axis rotation,0,5.0,False,30.040065978,0,0,0,0,0
+new_LOTO,walking-629d7edd-fe51-46e8-a2cf-544b14de16f6.jsonl,Stationary Z-axis rotation,0,2.0,False,24.349336241,0,0,0,0,0
+new_LOTO,walking-4ef2a911-ed6b-44ac-a56e-80d20358b755.jsonl,Stationary phone handling,0,1.0,False,45.466569671,0,1,0,0,3
+archive_holdout,Gentlerepeatedshaking.jsonl,Gentle repeated shaking,0,,False,13.347793224,0,0,0,2,17
+archive_holdout,Naturalhandshivering.jsonl,Natural hand shivering,0,,False,9.83505485,0,0,0,0,0
+archive_holdout,X-axisrotation.jsonl,X-axis rotation,0,,False,32.938498862,0,11,0,0,0
+archive_holdout,backwardwalking.jsonl,Backward walking,5,,False,9.037618893,0,9,0,6,1
+archive_holdout,gentilrepaetedskaing1.jsonl,Gentle repeated shaking,0,,True,13.067984026,0,6,0,0,2
+archive_holdout,largeshaking.jsonl,Large shaking,0,,False,5.139161509,1,0,0,0,0
+archive_holdout,largeshaking1.jsonl,Large shaking,0,,True,11.233226777,0,0,0,0,2
+archive_holdout,motion-1796967339314234-45fb382f.jsonl,Slow walking,10,,False,12.094152902,0,3,1,7,1
+archive_holdout,motion-1796967369550583-4aa4ba2f.jsonl,Normal walking,10,,False,9.784434913,0,6,0,9,2
+archive_holdout,motion-1796967387174161-67aee732.jsonl,Fast walking,10,,False,12.366002578,0,4,1,10,5
+archive_holdout,motion-1796967416017208-ac44a92a.jsonl,Walking while shaking,10,,False,8.601659705,0,0,0,1,1
+archive_holdout,motion-1796967459315068-8226cad7.jsonl,Walking while rotating,10,,False,9.853114798,0,2,0,3,2
+archive_holdout,motion-1796967488000228-9fe56f4b.jsonl,Backward walking,10,,False,9.060107476,0,14,0,11,5
+archive_holdout,motion-1796967506147963-d76d7527.jsonl,Sideways walking,10,,False,8.537741424,0,6,0,9,0
+archive_holdout,naturalshivering1.jsonl,Natural hand shivering,0,,True,10.390045038,0,0,0,0,0
+archive_holdout,sidewaywalking.jsonl,Sideways walking,5,,False,8.500316413,0,2,0,3,0
+archive_holdout,single.jsonl,Single step,1,,True,6.14793531,0,1,0,0,0
+archive_holdout,singlestep.jsonl,Single step,1,,False,4.394242727,0,0,0,0,0
+archive_holdout,smallshaking.jsonl,Small shaking,0,,False,11.777366496,0,2,0,12,29
+archive_holdout,smallskaing1.jsonl,Small shaking,0,,True,20.478612982,0,1,0,0,3
+archive_holdout,stationary.jsonl,Stationary,0,,False,14.758766567,0,0,0,0,0
+archive_holdout,stationary1.jsonl,Stationary,0,,True,10.079894673,0,0,0,0,4
+archive_holdout,twostep.jsonl,Two steps,2,,True,5.512237144,0,1,0,1,0
+archive_holdout,xroattion1.jsonl,X-axis rotation,0,,True,30.471252322,0,1,0,2,0
+archive_holdout,yrotation1.jsonl,Y-axis rotation,0,,True,13.704680984,0,0,0,0,0
+archive_holdout,zdirection1.jsonl,Z-axis rotation,0,,True,18.53263493,0,0,0,0,0

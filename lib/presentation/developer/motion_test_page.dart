@@ -281,6 +281,7 @@ String _sensorLabel(MotionSensor sensor) => switch (sensor) {
   MotionSensor.linearAcceleration => 'Linear acceleration sensor',
   MotionSensor.gyroscope => 'Gyroscope',
   MotionSensor.rotationVector => 'Rotation vector',
+  MotionSensor.magnetometer => 'Magnetometer',
 };
 
 String _availabilityLabel(SensorAvailability? status) => switch (status) {

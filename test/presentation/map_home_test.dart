@@ -131,16 +131,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Continue toward the corridor start'), findsOneWidget);
       final lastReliable = _entranceCenter(positionLayer, first: true);
-      await report(0.4, 2000, held: true);
-      expect(find.text('Position uncertain · guidance paused'), findsOneWidget);
-      expect(find.textContaining('m remaining'), findsNothing);
+      await report(5.7, 2000, held: true);
+      expect(find.text('Position signal reduced'), findsOneWidget);
+      expect(find.text('5.7 m remaining'), findsOneWidget);
       expect(_entranceCenter(positionLayer, first: true), lastReliable);
+      expect(routeLayer, paintsExactlyCountTimes(#drawLine, 1));
       await report(0.4, 2600, radio: true);
       expect(find.text('Approaching your destination'), findsOneWidget);
-      expect(find.text('You have arrived'), findsNothing);
+      expect(find.text('Destination reached'), findsNothing);
       await report(0.4, 3200, radio: true);
       await report(0.4, 3800, radio: true);
-      expect(find.text('You have arrived'), findsOneWidget);
+      expect(find.text('Destination reached'), findsOneWidget);
       expect(routeLayer, paintsNothing);
     },
   );
@@ -220,9 +221,9 @@ void main() {
 
     position.value = double.nan;
     await tester.pump();
-    expect(find.text('Position uncertain · guidance paused'), findsOneWidget);
+    expect(find.text('Position signal reduced'), findsOneWidget);
     expect(positionLayer, paintsNothing);
-    expect(routeLayer, paintsNothing);
+    _expectRoute(routeLayer, Offset.lerp(start, end, 0.3)!, end);
     expect(
       destinationLayer,
       paints

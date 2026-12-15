@@ -14,6 +14,8 @@ final class CorridorCamera {
     EdgeInsets safeArea,
     double lengthMeters, {
     Rect? fitBounds,
+    this.minZoom = MapViewportSettings.minZoom,
+    this.maxZoom = MapViewportSettings.maxZoom,
   }) : fitArea = _fitArea(size, safeArea),
        initialPose = (
          centerMeters: fitBounds?.center ?? Offset(0, lengthMeters / 2),
@@ -24,6 +26,7 @@ final class CorridorCamera {
   final Rect fitArea;
   final CameraPose initialPose;
   final Rect _fitBounds;
+  final double minZoom, maxZoom;
 
   static Rect _fitArea(Size size, EdgeInsets safeArea) {
     final insets = safeArea + MapViewportSettings.fitInsets;
@@ -57,7 +60,7 @@ final class CorridorCamera {
     required Offset focalPoint,
     required Rect contentBounds,
   }) {
-    zoom = zoom.clamp(MapViewportSettings.minZoom, MapViewportSettings.maxZoom);
+    zoom = zoom.clamp(minZoom, maxZoom);
     final pixelsPerMeter = scale((centerMeters: Offset.zero, zoom: zoom));
     final padding = MapViewportSettings.panPadding / pixelsPerMeter;
     final center =

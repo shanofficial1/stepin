@@ -128,6 +128,8 @@ class _BleScannerPageState extends State<BleScannerPage> {
                       message,
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
+                    if (scanner.calibrationMode case final mode?)
+                      Text(mode.label),
                     if (actions.isNotEmpty)
                       Wrap(
                         spacing: 8,
@@ -176,9 +178,18 @@ class _BleScannerPageState extends State<BleScannerPage> {
                         'Provisional calibration · measured range unavailable',
                       )
                     else if (distance.outsideCalibrationRange)
-                      const Text('Outside measured calibration range'),
+                      Text(
+                        scanner.calibrationMode == null
+                            ? 'Outside measured calibration range'
+                            : 'Outside measured calibration range · extrapolated',
+                      ),
                   ] else if (reading != null)
                     const Text('Distance unavailable'),
+                  if (reading?.rawDistance case final estimate?
+                      when scanner.calibrationMode != null)
+                    Text(
+                      'Raw RSSI distance ${estimate.metres.toStringAsFixed(2)} m${estimate.outsideCalibrationRange ? ' · extrapolated' : ''}',
+                    ),
                 ],
               ),
             );

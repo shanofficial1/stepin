@@ -2,19 +2,27 @@ import 'package:flutter/material.dart';
 
 import '../../app/ble_scan_controller.dart';
 import '../../app/corridor_position_controller.dart';
+import '../../app/distance_calibration_provider.dart';
 import '../../app/fusion_controller.dart';
 import '../../app/navigation_controller.dart';
 import '../../config/site_config.dart';
+import '../../config/map_display_settings.dart';
 import '../../domain/path_segment.dart';
+import '../../infrastructure/navigation_store.dart';
 import 'ble_scanner_page.dart';
 import 'corridor_position_page.dart';
+import 'fingerprint_page.dart';
+import 'heading_alignment_page.dart';
+import 'positioning_monitor_page.dart';
 import 'map_configuration_page.dart';
 import 'map_coordinate_inspector.dart';
 import 'motion_test_page.dart';
 import 'navigation_debug_page.dart';
+import 'navigation_settings_page.dart';
 import 'pdr_test_page.dart';
 import 'sensor_fusion_page.dart';
 import 'step_test_page.dart';
+import 'walking_dataset_page.dart';
 
 class DeveloperTools extends StatelessWidget {
   const DeveloperTools({
@@ -25,6 +33,10 @@ class DeveloperTools extends StatelessWidget {
     this.site,
     this.onReferencesChanged,
     this.navigation,
+    this.navigationStore,
+    this.calibration,
+    this.mapDisplay,
+    this.saveMapDisplay,
     super.key,
   });
 
@@ -35,6 +47,10 @@ class DeveloperTools extends StatelessWidget {
   final SiteConfig? Function()? site;
   final Future<void> Function(SiteConfig)? onReferencesChanged;
   final NavigationController? navigation;
+  final NavigationStore? navigationStore;
+  final DistanceCalibrationProvider? calibration;
+  final ValueNotifier<MapDisplaySettings>? mapDisplay;
+  final Future<void> Function(MapDisplaySettings)? saveMapDisplay;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -42,6 +58,63 @@ class DeveloperTools extends StatelessWidget {
     body: SafeArea(
       child: ListView(
         children: [
+          if (fusion case final controller?) ...[
+            ListTile(
+              leading: const Icon(Icons.monitor_heart_outlined),
+              title: const Text('Positioning Monitor'),
+              onTap: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => PositioningMonitorPage(
+                    controller: controller,
+                    site: site?.call(),
+                    calibration: calibration,
+                  ),
+                ),
+              ),
+            ),
+          ],
+          if (mapDisplay != null && saveMapDisplay != null)
+            ListTile(
+              leading: const Icon(Icons.explore_outlined),
+              title: const Text('Heading Alignment'),
+              onTap: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => HeadingAlignmentPage(
+                    site: site?.call(),
+                    heading: fusion?.phoneHeading,
+                    diagnostics: fusion?.headingDiagnostics,
+                    settings: mapDisplay!,
+                    save: saveMapDisplay!,
+                  ),
+                ),
+              ),
+            ),
+          if (site?.call() case final configured?)
+            ListTile(
+              leading: const Icon(Icons.fingerprint),
+              title: const Text('Fingerprint calibration'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => FingerprintPage(
+                    site: configured,
+                    scanner: scanner,
+                    previewEnabled: calibration?.fingerprintPreview ?? true,
+                  ),
+                ),
+              ),
+            ),
+          if (navigationStore case final store?)
+            ListTile(
+              leading: const Icon(Icons.tune),
+              title: const Text('Navigation settings'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => NavigationSettingsPage(store),
+                ),
+              ),
+            ),
           if (site?.call() != null)
             ListTile(
               leading: const Icon(Icons.map_outlined),
@@ -50,7 +123,7 @@ class DeveloperTools extends StatelessWidget {
               onTap: () => Navigator.of(context).push<void>(
                 MaterialPageRoute(
                   builder: (context) => MapConfigurationPage(
-                    site: site!.call()!,
+                    site: calibration?.apply(site!.call()!) ?? site!.call()!,
                     scanner: scanner,
                     fusion: fusion,
                   ),
@@ -106,6 +179,16 @@ class DeveloperTools extends StatelessWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context).push<void>(
               MaterialPageRoute(builder: (context) => const StepTestPage()),
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.sensors),
+            title: const Text('Walking Pattern Dataset Collector'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (context) => const WalkingDatasetPage(),
+              ),
             ),
           ),
           ListTile(

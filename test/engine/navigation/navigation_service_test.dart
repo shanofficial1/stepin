@@ -184,11 +184,12 @@ void main() {
       session.arrivalValidation,
       ArrivalValidation.waitingForFreshEvidence,
     );
+    final beforeLoss = session.route;
     fix(9.7, 4500, confidence: 0.25, uncertainty: 2.1, held: true);
     expect(session.state, NavigationState.positionUncertain);
     expect(session.lastReliableMetres, 9.7);
-    expect(session.route, isNull);
-    expect(session.remainingMetres, isNull);
+    expect(session.route, same(beforeLoss));
+    expect(session.remainingMetres, closeTo(.3, 1e-9));
     expect(session.destination?.config.id, 'destination');
     fix(9.6, 5000, radioMs: 5000);
     expect(session.state, NavigationState.approaching);
@@ -217,7 +218,7 @@ void main() {
     'rejects insufficient confidence, stale rounds and interrupted proximity',
     () {
       session.select(room('destination', [access(10)]));
-      fix(9.7, 1000, radioMs: 1000, confidence: 0.49, uncertainty: 0.9);
+      fix(9.7, 1000, radioMs: 1000, confidence: 0.36, uncertainty: 1.7);
       expect(session.arrivalValidation, ArrivalValidation.unreliablePosition);
       fix(9.7, 4000, radioMs: 1000);
       expect(
@@ -232,4 +233,24 @@ void main() {
       expect(session.state, NavigationState.approaching);
     },
   );
+
+  test('draws an estimated route both ways and keeps it through loss until BLE-only arrival', () {
+    session.select(room('room', [access(10)]));
+    expect(session.state, NavigationState.waitingForPosition);
+    expect(session.route, isNull);
+    fix(8, 100, confidence: .3, uncertainty: 2.0);
+    expect(session.route?.direction, CorridorDirection.towardEnd);
+    expect(session.remainingMetres, 2);
+    expect(session.state, NavigationState.positionUncertain);
+    fix(11, 700, radioMs: 700, confidence: .45, uncertainty: 1.1);
+    expect(session.route?.direction, CorridorDirection.towardStart);
+    final route = session.route;
+    fix(null, 1300);
+    expect(session.route, same(route));
+    expect(session.remainingMetres, 1);
+    for (final t in [1900, 2500, 3100]) {
+      fix(10.2, t, radioMs: t, confidence: .45, uncertainty: 1.1);
+    }
+    expect(session.state, NavigationState.arrived);
+  });
 }

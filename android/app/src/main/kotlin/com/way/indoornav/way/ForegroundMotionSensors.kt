@@ -29,8 +29,10 @@ internal class ForegroundMotionSensors(activity: Activity, messenger: BinaryMess
         Sensor.TYPE_LINEAR_ACCELERATION to "linearAcceleration",
         Sensor.TYPE_GYROSCOPE to "gyroscope",
         Sensor.TYPE_ROTATION_VECTOR to "rotationVector",
+        Sensor.TYPE_MAGNETIC_FIELD to "magnetometer",
     ).mapValues { (type, name) -> name to manager?.getDefaultSensor(type) }
     private val pending = ArrayList<List<Any>>(MAX_BATCH_SIZE)
+    private var batchId = 0L
     private val flush = Runnable { sendBatch() }
     private var sink: EventChannel.EventSink? = null
     private var active = false
@@ -96,7 +98,8 @@ internal class ForegroundMotionSensors(activity: Activity, messenger: BinaryMess
             session = next
             for ((type, entry) in sensors) {
                 val sensor = entry.second ?: continue
-                if (manager?.registerListener(next, sensor, PERIOD_MICROS, handler) == true) {
+                val period = if (type == Sensor.TYPE_MAGNETIC_FIELD) 100_000 else PERIOD_MICROS
+                if (manager?.registerListener(next, sensor, period, handler) == true) {
                     next.registered.add(type)
                 }
             }
@@ -146,6 +149,8 @@ internal class ForegroundMotionSensors(activity: Activity, messenger: BinaryMess
             "clockNanos" to SystemClock.elapsedRealtimeNanos(),
             "samples" to pending,
             "includesArrivalNanos" to true,
+            "includesAccuracy" to true,
+            "batchId" to ++batchId,
         ))
         pending.clear()
     }
@@ -161,11 +166,12 @@ internal class ForegroundMotionSensors(activity: Activity, messenger: BinaryMess
             val name = sensors[type]?.first ?: return
             val count = if (type == Sensor.TYPE_ROTATION_VECTOR) minOf(event.values.size, 5) else 3
             if (event.values.size < count) return
-            val sample = ArrayList<Any>(count + 3)
+            val sample = ArrayList<Any>(count + 4)
             sample.add(name)
             sample.add(event.timestamp)
             sample.add(arrivalNanos)
             for (i in 0 until count) sample.add(event.values[i].toDouble())
+            sample.add(event.accuracy)
             if (pending.isEmpty()) handler.postDelayed(flush, BATCH_MILLIS)
             pending.add(sample)
             if (pending.size >= MAX_BATCH_SIZE) {

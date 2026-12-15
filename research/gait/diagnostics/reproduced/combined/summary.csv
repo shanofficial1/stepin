@@ -1,0 +1,12 @@
+evaluation,model,trials,walking_expected,walking_count,stationary_false,absolute_error,exact,mae
+new_LOTO,peak_threshold,19,83,0,0,83,9,4.37
+new_LOTO,positive_OCSVM,19,83,35,8,70,6,3.68
+new_LOTO,positive_DTW,19,83,27,16,72,4,3.79
+new_LOTO,weak_RF,19,83,64,6,59,6,3.11
+new_LOTO,count_logistic,19,83,39,68,116,4,6.11
+new_LOTO,native,19,83,31,61,113,2,5.95
+archive_inferred_only,peak_threshold,10,3,0,0,3,8,0.3
+archive_inferred_only,positive_OCSVM,10,3,1,6,8,6,0.8
+archive_inferred_only,positive_DTW,10,3,3,7,7,6,0.7
+archive_inferred_only,weak_RF,10,3,2,2,3,8,0.3
+archive_inferred_only,count_logistic,10,3,1,1,3,7,0.3

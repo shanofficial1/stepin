@@ -4,7 +4,7 @@
 
 The pipeline trains **walking recognition** and **individual step-event prediction** as separate tasks. CiTIUS supplies the hand-held training and held-out trials. UCI supplies a waist-mounted activity benchmark. WAY supplies external Android recordings of stationary handling and difficult gaits. The experiments live in `research/gait/`. Production positioning continues to use Revision 2. [Reproduction commands](../research/gait/README.md)
 
-The latest hybrid produced events during both mixed-motion walking trials and counted two on the two-step trial. It missed both single-step trials and produced 98 stationary false counts on the 20-trial holdout. Revision 4 recorded one stationary false count and had the lowest count error. The learned Revision 4 feature score remains the strongest learned model by WAY count error. [Multi-task experiment](#follow-up--multi-task-motion-and-physical-features)
+The multi-task hybrid produced events during both mixed-motion walking trials and counted two on the two-step trial. It missed both single-step trials and produced 98 stationary false counts on its 20-trial holdout. The separate walking-pattern reproduction compares Random Forest, One-Class SVM and DTW with the actual Dart revisions and archived native events on 45 trials. [Multi-task experiment](#follow-up--multi-task-motion-and-physical-features) [Walking-pattern reproduction](#walking-pattern-package-reproduction-on-45-recordings)
 
 ## Sources and evidence
 
@@ -324,7 +324,80 @@ Weight-only int8 cut the file size by roughly half and changed the maximum WAY s
 
 The research additions are `hybrid_motion.py`, `multitask_model.py` and `run_multitask.py`, with optional inertial inputs in `datasets.py` and `signals.py` and four focused additions in `test_pipeline.py`. All 15 Python tests and all 220 Flutter tests passed. Flutter analysis found no issues and the debug APK built. Research artifacts include per-trial scores, splits, count sources, dataset/checkpoint hashes, thresholds and timings. [Reproduction and artifact paths](../research/gait/README.md#multi-task-hybrid-and-external-shoe-references)
 
+## Walking-pattern package reproduction on 45 recordings
+
+The supplied package contains the 107-feature Random Forest, an RBF One-Class SVM, band-constrained DTW with three nearest positive templates, two count baselines, and an exploratory spacing run. The attached motion plot describes zero-phase-filtered acceleration. Its peaks have no independent footfall labels. The package retains all four model inputs on a 50 Hz common time grid, projects Android linear acceleration with the rotation quaternion, and proposes peaks on positive and negative vertical acceleration and linear-acceleration magnitude. Its prominence selection enforces a 280 ms spacing before model scoring. The filter and symmetric ±0.30/±0.80 s feature windows use future samples. The forest trains on top-prominence candidates selected using the true trial count. The SVM and DTW learn from those same weak proposals. Actual counts never enter the feature vectors at scoring time.
+
+### Data and reproduction
+
+- The collector ZIP contained 19 unique trials and 117,890 sensor events across 335.10 s. There were 83 manually counted steps in ten moving trials and nine zero-step controls covering 230.53 s. One participant held one Vivo V2307 on Android 15 in their right hand. The 50 Hz accelerometer request yielded 50.272–50.275 Hz. The 26 unique older exports contained 64,027 motion samples and 84 expected steps. Sixteen older trials explicitly record a count and ten use the agreed protocol count. The combined fit uses explicitly recorded counts.
+- Reran the supplied audit, new-only, combined and spacing scripts using the pinned numerical dependencies under Python 3.13.5. All seven supplied audit, summary and per-trial CSVs matched, using a numerical tolerance for floating-point CSV fields. The regenerated Random Forest export and supplied JSON gave identical probabilities on all 1,458 candidate vectors. The package verifier also compared the regenerated JSON with the locally fitted scikit-learn model. The full-fit exported forest is a serialization reference. The test metrics below come from held-out folds.
+- For the 19 new trials, new-only training used the other 18 recordings in each fold. Combined training added 16 older manually labelled recordings to that fold. Archive results for all 26 use models trained exclusively on the 19 new trials. The package's full combined model evaluated the ten inferred archive trials separately. This is whole-recording separation with shared participant and handset conditions. The evaluated recordings have already informed research decisions.
+- Replayed the actual Dart Revision 2 and Revision 4 code. The 26 older captures retained the original Step Test input order. For the 19 collector captures, the primary comparison approximates the app's 40 ms or 64 sample batches using arrival timestamps and its within-batch sort. Exact live batch boundaries are unavailable. The Dart engines use their configured accelerometer, gyro and rotation-vector inputs. Native counts are original in-window Android step-detector events for all 45, including zero-event streams. The cumulative counter was excluded.
+
+### Matched count results
+
+Count error is the sum of per-trial absolute errors. A walking total combines overcounts and undercounts and conveys no event recall. The new cohort had 83 expected steps. The archive had 84.
+
+| Detector | New walking counts | New stationary false | New count error | Archive walking counts | Archive stationary false | Archive count error |
+|---|---:|---:|---:|---:|---:|---:|
+| Revision 2 | 41 | 66 | 108 | 20 | 108 | 172 |
+| Revision 4 | 110 | 52 | 85 | 90 | 6 | 22 |
+| Android native | 31 | 61 | 113 | 0 | 60 | 144 |
+| Peak threshold, new-only | 0 | 38 | 121 | 0 | 1 | 85 |
+| One-Class SVM, new-only | 37 | 5 | 59 | 48 | 21 | 73 |
+| DTW, new-only | 0 | 4 | 87 | 2 | 0 | 82 |
+| Random Forest, new-only | 53 | 31 | 93 | 60 | 16 | 44 |
+| Count logistic, new-only | 47 | 91 | 147 | 17 | 57 | 124 |
+| Peak threshold, combined | 0 | 0 | 83 | — | — | — |
+| One-Class SVM, combined | 35 | 8 | 70 | — | — | — |
+| DTW, combined | 27 | 16 | 72 | — | — | — |
+| Random Forest, combined | 64 | 6 | 59 | — | — | — |
+| Count logistic, combined | 39 | 68 | 116 | — | — | — |
+| Random Forest, spacing grid | 64 | 6 | 55 | — | — | — |
+| One-Class SVM, spacing grid | 47 | 14 | 76 | — | — | — |
+
+On the 16 explicitly counted archive trials, Revision 4 had absolute error 21 and five stationary false counts. The forest trained on new trials had error 40 and 14 false counts. Across all 26 older trials the forest had error 44, versus 22 for Revision 4. The native sensor recorded zero in-window events across the archived moving trials. Its 31 counts on new moving trials and 61 stationary events show how much device output differed between collection sessions. Combined folds are only comparable across the 19 new trials. The ten protocol-only archive evaluations are available in the machine-readable results.
+
+| New activity | Manual | R2 | R4 | Native | Combined RF | New-only SVM | Combined DTW |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Normal walking | 10 | 7 | 15 | 10 | 17 | 12 | 6 |
+| Slow walking | 10 | 0 | 11 | 1 | 1 | 0 | 5 |
+| Fast walking | 10 | 10 | 12 | 5 | 8 | 0 | 4 |
+| Backward walking | 10 | 0 | 12 | 1 | 7 | 6 | 3 |
+| Sideways walking | 10 | 10 | 19 | 3 | 19 | 9 | 1 |
+| Walking at different phone inclinations | 10 | 4 | 12 | 5 | 7 | 5 | 4 |
+| Single genuine step | 1 | 1 | 2 | 1 | 2 | 3 | 0 |
+| Two genuine steps | 2 | 1 | 3 | 1 | 2 | 1 | 2 |
+| Walking while shaking | 10 | 5 | 7 | 2 | 0 | 0 | 0 |
+| Walking while rotating | 10 | 3 | 17 | 2 | 1 | 1 | 2 |
+| Stationary | 0 | 0 | 9 | 2 | 2 | 3 | 8 |
+| Small stationary shaking | 0 | 0 | 2 | 1 | 2 | 0 | 1 |
+| Gentle repeated stationary shaking | 0 | 7 | 10 | 10 | 1 | 0 | 1 |
+| Large stationary shaking | 0 | 0 | 17 | 21 | 0 | 0 | 0 |
+| Natural hand shivering | 0 | 0 | 2 | 1 | 0 | 0 | 0 |
+| Stationary X-axis rotation | 0 | 57 | 1 | 18 | 1 | 1 | 0 |
+| Stationary Y-axis rotation | 0 | 1 | 3 | 5 | 0 | 0 | 1 |
+| Stationary Z-axis rotation | 0 | 0 | 2 | 2 | 0 | 0 | 1 |
+| Stationary phone handling | 0 | 1 | 6 | 1 | 0 | 1 | 4 |
+
+### What explains the difficult cases
+
+- **Extra events and isolated steps.** The one-step trial has ten offline proposals. The combined RF selected peaks at 2.624 s and 3.104 s. R4 selected peaks at 2.650 s and 3.147 s. Both overcounted by one. Without an independent contact timestamp neither pair can be assigned to an actual step. The R4 refractory gap starts at 320 ms and can grow with estimated cadence, so its gap alone cannot reject a 497 ms pair at gait onset. Normal and sideways trials each had six adjacent accepted RF gaps under 450 ms. The package's spacing search chose 280 ms for every RF fold. Its 59-to-55 count-error change came from the threshold grid. At the original thresholds, a separate 520 ms sensitivity check reduced overall error to 50 and selected one candidate in the single-step trial. It also lowered fast walking from eight to six, left sideways overcounting at 12, and reduced the total moving counts from 64 to 46. No new spacing value was selected from this test.
+- **Slow walking.** The candidate generator found 36 proposals. Median prominence was 1.47 m/s² versus 3.43 for normal walking, and vertical band-passed RMS was 0.53 m/s² versus 1.16. The RF accepted only one proposal; the failure is downstream of candidate generation. R2 rejected all 32 candidates, with 15 incomplete cycles and ten duration failures. R4 had 20 candidates and emitted 11 counts. Use independent low-amplitude contact labels to test the candidate score.
+- **Concurrent shaking.** The combined RF generated 32 proposals. Its highest score was .636 below the fold cutoff of .763. R2 rejected 49 of its 62 candidates on duration. R4 labelled 27 candidate rejections as oscillatory handling in the batch approximation and counted seven. The learned pattern score and the wrist classifier both need examples of the overlap between genuine gait and handling.
+- **Concurrent rotation.** Combined RF emitted one from 36 proposals, at 1.711 s. This trial had 26.8% of standard-rotation samples outside the experimental roll band. Those samples were retained. R4 emitted 17, while R2 emitted three. The corresponding stationary X-axis trial produced 57 R2 counts, one R4 count and one combined RF count. This pairing shows why rotation magnitude alone cannot decide whether someone walked.
+- **Replay order.** On the 19 new trials, Revision 4 stationary counts were 143 in raw callback order, 52 in reconstructed batches, and 51 after globally sorting sensor timestamps with rotation and gyro first on ties. R4 walking counts in those modes were 123, 110 and 106. R2 stationary counts were 64, 66 and 66. Across 16,836 acceleration frames, exact-timestamp gyro matches increased from 2,785 to 16,194 and 16,834, respectively. The median of per-trial median matched gyro age dropped from 19.89 ms to 0 ms in both reordered runs. R4's wrist fit uses matched gyro rate, its finite difference and a quaternion to estimate rotational acceleration. Lagging same-time measurements can change that context even when orientation remains marked aligned. Comparing with live decisions requires the original batch boundaries.
+
+### Recommended next experiment
+
+Keep the combined Random Forest as an offline scorer and the One-Class SVM as a positive-only comparator. Revision 4 led the older count comparison, while the combined forest suppressed much more stationary handling on the new corpus and lost most mixed-motion and slow counts. Collect repeated paired trials with synchronized foot contacts for stationary and concurrent handling, slow walking, single steps and step pairs. Include both hands and multiple phone models. Reserve complete participants and devices before tuning. Log actual Step Test batch boundaries in a paired capture so the detector replay can be compared with live decisions.
+
+Use the new reference data to separate impact lobes from separate contacts and check whether gyro-compensated acceleration preserves a weak gait proposal during concurrent wrist motion. Compare a causal candidate scorer with an explicit short-window isolated-step path and the same Revision 4 and native baselines. Set operating points on validation participants using stationary false counts and matched reference events. These 45 recordings supplied only trial counts, so individual precision, recall and footfall-to-decision latency remain unmeasured on WAY. Revision 2 continues to drive production positioning. [Reproduction and artifact paths](../research/gait/README.md#walking-pattern-package-reproduction)
+
 ## Recommendation and integration strategy
+
+The synchronized full-cycle follow-up is now available as an opt-in Step Test comparison. It uses a separately fitted Random Forest for the causal cycle feature contract. On 19 archived collector trials it emitted 39 counts across 83 manually counted walking steps and two stationary false counts. Slow and concurrent handling remain the main learned-score failures. [Synchronized cycle design, results and phone procedure](WAY_GAIT_REPRODUCTION_AND_DIAGNOSTICS.md#implemented-follow-up-in-way-step-test)
 
 Keep Revision 2 on the production PDR path. Keep Revision 4 as the count and stationary-handling benchmark, the frozen dilated CNN as the public handheld reference, and the learned Revision 4 correction as the best learned WAY count baseline. The current multi-task model's mixed-motion and two-step counts justify further investigation. Its stationary counts and isolated misses rule it out for integration.
 

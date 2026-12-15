@@ -1,0 +1,3 @@
+model,trials,walking_expected,walking_count,stationary_false,absolute_error,exact,mae
+weak_RF_spacing,19,83,64,6,55,6,2.89
+OCSVM_spacing,19,83,47,14,76,7,4.0

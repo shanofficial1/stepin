@@ -161,11 +161,12 @@ class _BeaconDetails extends StatelessWidget {
             Text(
               fit.provisional
                   ? 'Provisional demo calibration · measured range unavailable'
-                  : 'Validated calibration · ${fit.version}',
+                  : 'Distance model · ${fit.version}',
             ),
             Text(
-              'A ${fit.referenceRssiDbm} dBm · n ${fit.pathLossExponent} · noise/RMSE ${fit.rssiNoiseDb} dB',
+              'A ${fit.referenceRssiDbm} dBm · n ${fit.pathLossExponent} · RSSI noise prior ${fit.rssiNoiseDb} dB',
             ),
+            if (fit.fitRmseDb case final rmse?) Text('Fit RMSE · $rmse dB'),
             if (fit.rSquared case final rSquared?) Text('R² · $rSquared'),
             if (!fit.provisional)
               Text(

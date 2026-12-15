@@ -325,8 +325,11 @@ class _MapCoordinateInspectorState extends State<MapCoordinateInspector> {
                   if (_corridorTarget) ...[
                     Text(
                       _target == _start
-                          ? 'Tap the top corridor centre at B1.'
-                          : 'Tap the bottom corridor centre at B3.',
+                          ? 'B1 · top centreline at the High Performance and MSc II partition.'
+                          : 'B3 · bottom centreline at the verified Faculty Chamber end.',
+                    ),
+                    const Text(
+                      'Check the halfway B2 marker against the A11 middle light.',
                     ),
                     if (floor.corridorSuggestion case final guide?) ...[
                       Text(

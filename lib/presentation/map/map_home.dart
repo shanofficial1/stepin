@@ -2,12 +2,21 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide NavigationDestination;
 
 import '../../app/navigation_controller.dart';
+import '../../app/ble_scan_controller.dart';
+import '../../app/distance_calibration_provider.dart';
+import '../../app/fusion_controller.dart';
+import '../../config/distance_calibration.dart';
+import '../../config/navigation_tuning.dart';
+import '../../config/map_display_settings.dart';
+import '../../config/positioning_options.dart';
 import '../../config/site_config.dart';
 import '../../engine/navigation/destination_service.dart';
 import '../../engine/navigation/navigation_service.dart';
 import '../../engine/navigation/route_calculation_service.dart';
+import '../../infrastructure/ble/ble_scanner.dart';
 import 'corridor_camera.dart';
 import 'corridor_map.dart';
+import 'map_viewport_settings.dart';
 import 'room_search.dart';
 
 class MapHome extends StatefulWidget {
@@ -18,6 +27,15 @@ class MapHome extends StatefulWidget {
     this.navigationFix,
     this.navigationSettings = const NavigationSettings(),
     this.onOpenDeveloperTools,
+    this.tuning,
+    this.scanner,
+    this.calibration,
+    this.onOpenSettings,
+    this.acquisitionStatus,
+    this.onAlignMap,
+    this.mapDisplay,
+    this.positioningOptions,
+    this.phoneHeading,
     super.key,
   });
 
@@ -27,6 +45,15 @@ class MapHome extends StatefulWidget {
   final ValueListenable<NavigationFix>? navigationFix;
   final NavigationSettings navigationSettings;
   final ValueChanged<NavigationController>? onOpenDeveloperTools;
+  final NavigationTuning? tuning;
+  final BleScanController? scanner;
+  final DistanceCalibrationProvider? calibration;
+  final VoidCallback? onOpenSettings;
+  final ValueListenable<BleAcquisitionStatus>? acquisitionStatus;
+  final VoidCallback? onAlignMap;
+  final ValueListenable<MapDisplaySettings>? mapDisplay;
+  final ValueListenable<PositioningOptions>? positioningOptions;
+  final ValueListenable<double?>? phoneHeading;
 
   @override
   State<MapHome> createState() => _MapHomeState();
@@ -80,7 +107,8 @@ class _MapHomeState extends State<MapHome> {
   @override
   void didUpdateWidget(MapHome oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.site != oldWidget.site) _navigation.updateSite(widget.site);
+    final siteChanged = widget.site != oldWidget.site;
+    if (siteChanged) _navigation.updateSite(widget.site);
     if (widget.navigationFix != oldWidget.navigationFix ||
         widget.reliablePositionMeters != oldWidget.reliablePositionMeters ||
         widget.heldPositionAge != oldWidget.heldPositionAge) {
@@ -90,6 +118,8 @@ class _MapHomeState extends State<MapHome> {
       for (final source in _sources(widget)) {
         source.addListener(_updateGuidance);
       }
+      _updateGuidance();
+    } else if (siteChanged) {
       _updateGuidance();
     }
   }
@@ -121,14 +151,11 @@ class _MapHomeState extends State<MapHome> {
   Widget build(BuildContext context) {
     final site = widget.site;
     final colors = Theme.of(context).colorScheme;
-    final navigating =
-        widget.navigationFix != null &&
-        _navigation.session.destination?.availability ==
-            DestinationAvailability.available;
-    final position = navigating
-        ? _navigation.markerPosition
-        : widget.reliablePositionMeters;
-    final heldAge = navigating
+    final position =
+        widget.reliablePositionMeters ??
+        (widget.navigationFix == null ? null : _navigation.markerPosition);
+    final heldAge =
+        widget.reliablePositionMeters == null && widget.navigationFix != null
         ? _navigation.markerHeldAge
         : widget.heldPositionAge;
     return Scaffold(
@@ -149,14 +176,67 @@ class _MapHomeState extends State<MapHome> {
               ),
             )
           else
-            CorridorMap(
-              key: ObjectKey(site),
-              site: site,
-              destination: _navigation.session.destination?.config,
-              destinationAccess: _navigation.access,
-              route: _navigation.route,
-              reliablePositionMeters: position,
-              heldPositionAge: heldAge,
+            ListenableBuilder(
+              listenable: Listenable.merge([
+                widget.mapDisplay,
+                widget.positioningOptions,
+              ]),
+              builder: (context, _) {
+                final display = widget.mapDisplay?.value;
+                final simple =
+                    widget.positioningOptions?.value.simpleTwoBeaconTracking ??
+                    false;
+                return CorridorMap(
+                  key: ObjectKey(site),
+                  site: site,
+                  destination: _navigation.session.destination?.config,
+                  destinationAccess: _navigation.access,
+                  route: _navigation.route,
+                  reliablePositionMeters: position,
+                  heldPositionAge: heldAge,
+                  tuning: widget.tuning,
+                  showPath: display?.corridorPath ?? (widget.tuning != null),
+                  showBeaconLabels: display?.beaconLabels,
+                  showBeaconCircles: display?.beaconCircles,
+                  showBeacons: widget.tuning != null,
+                  phoneHeading: display?.phoneDirection == true
+                      ? widget.phoneHeading
+                      : null,
+                  headingOffset: display?.headingOffsetDegrees,
+                  simpleTracking: simple,
+                  animatePosition:
+                      simple ||
+                      (widget.positioningOptions?.value.usesStepPriority ??
+                          false) ||
+                      widget.positioningOptions?.value.filter !=
+                          BleFilterMode.raw,
+                );
+              },
+            ),
+          if (widget.scanner case final scanner?)
+            Positioned(
+              top: MediaQuery.paddingOf(context).top + 68,
+              left: 16,
+              right: 16,
+              child: _MapRadioAction(scanner),
+            ),
+          if (widget.calibration case final calibration?)
+            Positioned(
+              top: MediaQuery.paddingOf(context).top + 119,
+              left: 16,
+              right: 16,
+              child: ListenableBuilder(
+                listenable: calibration,
+                builder: (context, child) =>
+                    calibration.mode == DistanceCalibrationMode.inApp &&
+                        !calibration.inAppComplete
+                    ? Align(alignment: Alignment.centerLeft, child: child)
+                    : const SizedBox.shrink(),
+                child: FilledButton.tonal(
+                  onPressed: widget.onOpenSettings,
+                  child: const Text('Complete beacon calibration'),
+                ),
+              ),
             ),
           Positioned(
             top: 0,
@@ -200,6 +280,12 @@ class _MapHomeState extends State<MapHome> {
                           ),
                         ),
                       ),
+                      if (widget.onOpenSettings case final open?)
+                        IconButton(
+                          tooltip: 'Settings',
+                          onPressed: open,
+                          icon: const Icon(Icons.settings_outlined),
+                        ),
                       if (widget.onOpenDeveloperTools != null)
                         IconButton(
                           tooltip: 'Developer Tools',
@@ -227,6 +313,9 @@ class _MapHomeState extends State<MapHome> {
                   navigation: _navigation,
                   reliablePositionMeters: position,
                   heldPositionAge: heldAge,
+                  acquisitionStatus: widget.acquisitionStatus,
+                  positioningOptions: widget.positioningOptions,
+                  onAlignMap: widget.onAlignMap,
                   onClear: () => setState(_navigation.cancel),
                 ),
               ),
@@ -238,12 +327,64 @@ class _MapHomeState extends State<MapHome> {
   }
 }
 
+class _MapRadioAction extends StatelessWidget {
+  const _MapRadioAction(this.scanner);
+  final BleScanController scanner;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: scanner,
+    builder: (context, _) {
+      final (label, action) = switch (scanner.status) {
+        BleScanStatus.permissionRequired => (
+          'Enable indoor positioning',
+          BleScanAction.requestPermissions,
+        ),
+        BleScanStatus.bluetoothOff => (
+          'Turn on Bluetooth',
+          BleScanAction.bluetoothSettings,
+        ),
+        BleScanStatus.locationOff => (
+          'Enable Android location services',
+          BleScanAction.locationSettings,
+        ),
+        BleScanStatus.failed => ('Retry beacon scan', BleScanAction.retry),
+        _ => ('', null),
+      };
+      if (action == null) return const SizedBox.shrink();
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: FilledButton.tonalIcon(
+          icon: const Icon(Icons.bluetooth_searching),
+          label: Text(label),
+          onPressed: () async {
+            try {
+              await scanner.perform(action);
+            } catch (_) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Could not open Android settings.'),
+                  ),
+                );
+              }
+            }
+          },
+        ),
+      );
+    },
+  );
+}
+
 class _NavigationStatus extends StatelessWidget {
   const _NavigationStatus({
     required this.site,
     required this.navigation,
     required this.reliablePositionMeters,
     required this.heldPositionAge,
+    required this.acquisitionStatus,
+    required this.positioningOptions,
+    required this.onAlignMap,
     required this.onClear,
   });
 
@@ -251,6 +392,9 @@ class _NavigationStatus extends StatelessWidget {
   final NavigationController navigation;
   final ValueListenable<double?>? reliablePositionMeters;
   final ValueListenable<Duration?>? heldPositionAge;
+  final ValueListenable<BleAcquisitionStatus>? acquisitionStatus;
+  final ValueListenable<PositioningOptions>? positioningOptions;
+  final VoidCallback? onAlignMap;
   final VoidCallback onClear;
 
   @override
@@ -258,8 +402,13 @@ class _NavigationStatus extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([
         navigation.guidance,
-        if (navigation.session.destination == null) reliablePositionMeters,
-        if (navigation.session.destination == null) heldPositionAge,
+        if (navigation.session.destination == null ||
+            site?.hasCorridorAlignment == false) ...[
+          reliablePositionMeters,
+          heldPositionAge,
+        ],
+        acquisitionStatus,
+        positioningOptions,
       ]),
       builder: (context, child) => _buildStatus(
         context,
@@ -278,23 +427,45 @@ class _NavigationStatus extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final corridor = site?.corridor;
     final aligned = site?.hasCorridorAlignment ?? false;
-    final position = corridor == null || !aligned
+    final position = corridor == null
         ? null
         : validPositionMeters(corridor, distance);
     final selected = navigation.session.destination;
     final state = navigation.guidance.value;
-    if (position != null && selected == null && heldAge == null) {
+    final alignmentPending = site != null && !aligned;
+    final simple = positioningOptions?.value.simpleTwoBeaconTracking ?? false;
+    final acquiring = acquisitionStatus?.value;
+    final signalNotice = simple && acquiring != BleAcquisitionStatus.available
+        ? acquiring?.label ?? (heldAge == null ? null : 'Position signal reduced')
+        : null;
+    if (aligned && position != null && selected == null && heldAge == null && signalNotice == null) {
       return const SizedBox.shrink();
     }
+    if (simple && aligned && position != null && selected == null) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: Chip(
+          avatar: const Icon(Icons.signal_cellular_off, size: 17),
+          label: Text(signalNotice ?? 'Position signal reduced'),
+        ),
+      );
+    }
     final String status;
-    if (selected != null) {
+    if (selected != null &&
+        (selected.availability != DestinationAvailability.available ||
+            state.state != NavigationState.waitingForPosition)) {
       status = _instruction(selected, state);
-    } else if (!aligned && site != null) {
+    } else if (alignmentPending) {
       status = 'Map alignment pending';
+    } else if (simple) {
+      status = position == null && acquiring == BleAcquisitionStatus.waitingForReadings
+          ? 'Waiting for two usable beacons' : signalNotice ?? 'Position signal reduced';
     } else if (heldAge != null && position != null) {
       status = 'Last known position · ${heldAge.inSeconds}s ago';
     } else {
-      status = 'Current position unavailable';
+      status = acquiring == null || acquiring == BleAcquisitionStatus.available
+          ? 'Current position unavailable'
+          : acquiring.label;
     }
 
     return Material(
@@ -336,9 +507,29 @@ class _NavigationStatus extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (selected != null && signalNotice != null && signalNotice != status && !alignmentPending)
+                    Text(signalNotice, style: text.bodySmall),
+                  if (alignmentPending && selected != null)
+                    const Text('Map alignment pending'),
+                  if (alignmentPending && position != null)
+                    _CorridorPosition(
+                      metres: position,
+                      length: corridor!.lengthMeters,
+                      held: !simple && heldAge != null,
+                    )
+                  else if (alignmentPending &&
+                      acquiring != null &&
+                      acquiring != BleAcquisitionStatus.available)
+                    Text(acquiring.label, style: text.bodySmall),
                 ],
               ),
             ),
+            if (alignmentPending && onAlignMap != null)
+              IconButton(
+                tooltip: 'Align map',
+                onPressed: onAlignMap,
+                icon: const Icon(Icons.ads_click),
+              ),
             if (selected != null)
               IconButton(
                 tooltip:
@@ -359,7 +550,16 @@ class _NavigationStatus extends StatelessWidget {
     NavigationGuidance guidance,
   ) {
     if (destination.availability != DestinationAvailability.available) {
-      return 'Room guidance unavailable';
+      return switch (destination.availability) {
+        DestinationAvailability.alignmentPending =>
+          'Align the corridor to start this route',
+        DestinationAvailability.entranceUnverified =>
+          'This room needs a verified entrance',
+        DestinationAvailability.inaccessible =>
+          'The configured entrance has no clear corridor access',
+        DestinationAvailability.disabled => 'Destination is disabled',
+        _ => 'Room guidance unavailable',
+      };
     }
     final toward = switch (guidance.direction) {
       CorridorDirection.towardStart => 'the corridor start',
@@ -368,12 +568,11 @@ class _NavigationStatus extends StatelessWidget {
     };
     return switch (guidance.state) {
       NavigationState.waitingForPosition => 'Current position unavailable',
-      NavigationState.positionUncertain =>
-        'Position uncertain · guidance paused',
+      NavigationState.positionUncertain => 'Position signal reduced',
       NavigationState.arrived =>
         destination.config.outlineSvg.isEmpty
-            ? 'You have arrived'
-            : 'Arrived at the corridor access point',
+            ? 'Destination reached'
+            : 'Destination reached · corridor access',
       _ when guidance.movingAway && toward != null =>
         'Moving away · turn back toward $toward',
       NavigationState.approaching when guidance.side == EntranceSide.left =>
@@ -385,5 +584,62 @@ class _NavigationStatus extends StatelessWidget {
         'Continue toward $toward',
       _ => 'Room guidance unavailable',
     };
+  }
+}
+
+/// A chainage indicator with no dependency on the floor plan's SVG transform.
+class _CorridorPosition extends StatelessWidget {
+  const _CorridorPosition({
+    required this.metres,
+    required this.length,
+    required this.held,
+  });
+
+  final double metres, length;
+  final bool held;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${held ? 'Last known corridor position' : 'Corridor position'} · ${metres.toStringAsFixed(1)} m from B1',
+          style: theme.textTheme.bodySmall,
+        ),
+        SizedBox(
+          height: 14,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Center(
+                child: Divider(
+                  thickness: 2,
+                  color: theme.colorScheme.outlineVariant,
+                ),
+              ),
+              Align(
+                alignment: Alignment(metres / length * 2 - 1, 0),
+                child: DecoratedBox(
+                  key: const Key('corridor-position-marker'),
+                  decoration: BoxDecoration(
+                    color: held
+                        ? MapViewportSettings.heldMarkerColor
+                        : MapViewportSettings.userMarkerColor,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const SizedBox.square(dimension: 10),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [Text('B1'), Text('B2'), Text('B3')],
+        ),
+      ],
+    );
   }
 }

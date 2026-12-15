@@ -138,7 +138,7 @@ void main() {
     expect(site.beacons.map((beacon) => beacon.macAddress), [
       '30:76:F5:60:21:9A',
       '8C:94:DF:61:40:92',
-      '68:09:47:77:10:DE',
+      'B0:CB:D8:E9:02:6A',
     ]);
     expect(site.beacons.map((beacon) => beacon.longitudinalMeters), [
       0.0,
@@ -155,6 +155,40 @@ void main() {
         metres: 1.0,
         outsideCalibrationRange: true,
       ));
+    }
+  });
+
+  test('configured source doorways give wall-checked corridor access after alignment', () async {
+    final bundled = (await loadBundledSiteConfig(rootBundle))!;
+    final aligned = applyFloorPlanReferences(
+      bundled,
+      const FloorPlanReferences(
+        start: (x: 6150, y: 5100),
+        end: (x: 6150, y: 24300),
+      ),
+    );
+    final catalogue = DestinationService(aligned);
+    final links = aligned.floorPlan!.configuredOpenings;
+    expect(links, hasLength(6));
+    expect(
+      catalogue.byId('area_fdie1ku0vb')?.availability,
+      DestinationAvailability.available,
+    );
+    for (final room in catalogue.all.where(
+      (room) => room.config.outlineSvg.isNotEmpty,
+    )) {
+      if (room.accesses.isEmpty) {
+        expect(room.availability, isNot(DestinationAvailability.available));
+        continue;
+      }
+      final access = room.accesses.single;
+      expect(access.doorId, links[room.config.id]);
+      expect(
+        access.entranceSvg,
+        segmentMidpoint(aligned.floorPlan!.openings[access.doorId]!),
+      );
+      expect(access.transverseEnd, isNull);
+      expect(access.point, aligned.corridor.pointAt(access.metres));
     }
   });
 
@@ -433,6 +467,13 @@ void main() {
       (await store.restore(actual))?.references.end,
       verified.references.end,
     );
+    final unconfirmed = applyFloorPlanReferences(
+      actual,
+      const FloorPlanReferences(),
+    );
+    await store.save(unconfirmed);
+    expect(await store.restore(verified), same(verified));
+    await store.save(verified);
     saved = saved!.replaceFirst('"siteVersion":"1"', '"siteVersion":"2"');
     expect(await store.restore(actual), same(actual));
     saved = '{';

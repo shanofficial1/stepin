@@ -61,6 +61,28 @@ void main() {
     expect(batch.samples.single.timestampNanos, 21);
     expect(batch.samples.single.arrivalNanos, 26);
     expect(batch.samples.single.batchNanos, 50);
+    expect(batch.bridgeBatchId, isNull);
+    expect(batch.samples.single.accuracy, isNull);
+    await messenger.handlePlatformMessage(
+      channel.name,
+      const StandardMethodCodec().encodeSuccessEnvelope({
+        'kind': 'samples',
+        'session': 1,
+        'clockNanos': 90,
+        'includesArrivalNanos': true,
+        'includesAccuracy': true,
+        'batchId': 37,
+        'samples': [
+          ['rotationVector', 60, 72, 0.0, 0.0, 0.0, 1.0, -1.0, 3],
+        ],
+      }),
+      (_) {},
+    );
+    final diagnosticBatch = first.last as MotionBatch;
+    expect(second.last, same(diagnosticBatch));
+    expect(diagnosticBatch.bridgeBatchId, 37);
+    expect(diagnosticBatch.samples.single.accuracy, 3);
+    expect(diagnosticBatch.samples.single.values, [0.0, 0.0, 0.0, 1.0, -1.0]);
     unawaited(a.cancel());
     await tester.pump();
     expect(calls, ['listen']);

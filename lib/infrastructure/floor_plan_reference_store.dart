@@ -23,10 +23,15 @@ final class FloorPlanReferenceStore {
             'alignment': final Object alignment,
           }
           when id == site.siteId && version == site.siteVersion) {
-        return applyFloorPlanReferences(
+        final restored = applyFloorPlanReferences(
           site,
           readFloorPlanReferences(site, alignment),
         );
+        // The inspector saves the entire local draft, including partial or
+        // cleared endpoints. Keep a usable deployment alignment in that case.
+        if (restored.hasCorridorAlignment || !site.hasCorridorAlignment) {
+          return restored;
+        }
       }
     } on FormatException {
       return site;

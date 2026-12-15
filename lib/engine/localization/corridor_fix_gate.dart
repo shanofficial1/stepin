@@ -54,10 +54,17 @@ final class CorridorFixGate {
   int _lastRoundMicros = 0;
   int _confirmations = 0;
 
+  void reset() {
+    _fix = null;
+    _lastRoundMicros = 0;
+    _clearPending();
+  }
+
   CorridorTrackingState update(
     CorridorEstimate estimate, {
     required int nowMicros,
     required Duration freshnessWindow,
+    bool acceptImmediately = false,
   }) {
     final position = estimate.positionMeters;
     if (estimate.status != CorridorEstimateStatus.reliable ||
@@ -79,7 +86,8 @@ final class CorridorFixGate {
       newest = math.max(newest, timestamp);
     }
     final previous = _fix;
-    if (previous == null ||
+    if (acceptImmediately ||
+        previous == null ||
         (position - previous.positionMeters).abs() <= jumpMeters) {
       return _accept(estimate, position, newest, CorridorFixDecision.accepted);
     }

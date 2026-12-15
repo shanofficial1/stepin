@@ -31,10 +31,21 @@ final class NavigationController extends ChangeNotifier {
 
   void updateSite(SiteConfig? site) {
     final selection = session.destination?.config.id;
+    final oldPath = session.path;
+    final latest = session.fix;
     if (site?.corridor == session.path) {
       destinations = DestinationService(site);
     } else {
       _replaceSite(site);
+      if (site != null &&
+          oldPath != null &&
+          site.corridor.id == oldPath.id &&
+          site.corridor.lengthMeters == oldPath.lengthMeters &&
+          site.corridor.pointAt(0) == oldPath.pointAt(0) &&
+          site.corridor.pointAt(site.corridor.lengthMeters) ==
+              oldPath.pointAt(oldPath.lengthMeters)) {
+        session.update(latest);
+      }
     }
     if (selection != null) {
       if (destinations.byId(selection) case final destination?) {

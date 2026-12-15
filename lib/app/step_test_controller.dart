@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../engine/motion/experimental_step_cycles.dart';
 import '../engine/motion/motion_processor.dart';
 import '../engine/motion/step_detector.dart';
 import '../engine/motion/step_detector_config.dart';
@@ -10,6 +11,7 @@ import '../engine/motion/step_motion_session.dart';
 import '../infrastructure/motion/motion_source.dart';
 import '../infrastructure/motion/motion_trial_store.dart';
 import '../infrastructure/motion/native_step_source.dart';
+import 'step_cycle_replay.dart';
 import 'step_trial_analysis.dart';
 
 class StepTestController extends ChangeNotifier {
@@ -48,6 +50,10 @@ class StepTestController extends ChangeNotifier {
   bool comparisonEnabled = false;
   bool includeRevision3 = false;
   bool includeRevision4 = false;
+  bool includeRelaxed = false;
+  StepCycleForest? cycleForest;
+  int cycleBufferMs = 40;
+  ExperimentalStepCycles? stepCycles;
   StepAblation? ablation;
   StepTrialAnalysis? analysis;
   NativeStepTrial? nativeTrial;
@@ -181,10 +187,28 @@ class StepTestController extends ChangeNotifier {
         comparison: comparisonEnabled,
         includeRevision3: includeRevision3,
         includeRevision4: includeRevision4,
+        includeRelaxed: includeRelaxed,
         ablation: ablation,
         cancelled: () => operation != _operation,
       );
       if (replay == null || operation != _operation) return;
+      final cycles = comparisonEnabled
+          ? createExperimentalStepCycles(
+              trial.state,
+              trial.startNanos,
+              cycleBufferMs,
+              cycleForest,
+            )
+          : null;
+      if (cycles != null) {
+        await replayStepCycles(
+          trial,
+          cycles,
+          cancelled: () => operation != _operation,
+        );
+        if (operation != _operation) return;
+      }
+      stepCycles = cycles;
       analysis = replay;
       nativeTrial = NativeStepTrial.fromJson(
         trial.stepAnalysis?['nativeReferences'],
@@ -211,6 +235,7 @@ class StepTestController extends ChangeNotifier {
 
   void _clearResult() {
     analysis = null;
+    stepCycles = null;
     nativeTrial = null;
     _sourceState = null;
     trialStartNanos = trialEndNanos = null;
@@ -253,10 +278,17 @@ class StepTestController extends ChangeNotifier {
       comparison: comparisonEnabled,
       includeRevision3: includeRevision3,
       includeRevision4: includeRevision4,
+      includeRelaxed: includeRelaxed,
+      relaxedSource: state.isStreaming(MotionSensor.linearAcceleration)
+          ? MotionSensor.linearAcceleration
+          : source,
       ablation: ablation,
       captureFrames: true,
     );
-    _capture = _StepCapture(state, run, DateTime.now(), start);
+    final cycles = stepCycles = comparisonEnabled
+        ? createExperimentalStepCycles(state, start, cycleBufferMs, cycleForest)
+        : null;
+    _capture = _StepCapture(state, run, DateTime.now(), start, cycles);
     status = source == null
         ? 'Recording · Acceleration unavailable'
         : !orientationAvailable
@@ -299,14 +331,14 @@ class StepTestController extends ChangeNotifier {
         capture.batchCount++;
         final ordered = event.inTimestampOrder();
         if (!identical(ordered, event.samples)) capture.reorderedBatchCount++;
+        final cycleRows = capture.cycles == null
+            ? null
+            : Map<MotionSample, int>.identity();
+        int? stopAt;
         for (final sample in ordered) {
           final time = sample.timestampNanos;
           if (time >= capture.limitNanos) {
-            _stop(
-              TrialEnd.limitReached,
-              capture.limitNanos,
-              'Recording limit reached',
-            );
+            stopAt = capture.limitNanos;
             break;
           }
           final exclusion = time < capture.startNanos
@@ -323,12 +355,19 @@ class StepTestController extends ChangeNotifier {
             capture.recordDiscard(sample, exclusion, event.clockNanos);
             continue;
           }
+          cycleRows?[sample] = capture.samples.length;
           capture.samples.add(sample);
           capture.latestSampleNanos = math.max(capture.latestSampleNanos, time);
           if (capture.samples.length == MotionTrial.sampleLimit) {
-            _stop(TrialEnd.limitReached, time, 'Recording limit reached');
+            stopAt = time;
             break;
           }
+        }
+        if (cycleRows != null) {
+          capture.cycleBatches.add(event, cycleRows, capture.cycles!);
+        }
+        if (stopAt != null) {
+          _stop(TrialEnd.limitReached, stopAt, 'Recording limit reached');
         }
     }
   }
@@ -376,6 +415,7 @@ class StepTestController extends ChangeNotifier {
         time,
       );
       capture.analysis.finish(endNanos);
+      capture.cycles?.finish(endNanos);
       actualSteps = groundTruthSteps;
       final footfalls = _footfallsBefore(endNanos);
       final validAnnotations =
@@ -552,6 +592,7 @@ Future<StepTrialAnalysis?> analyzeRecording(
   bool captureFrames = false,
   bool includeRevision3 = false,
   bool includeRevision4 = false,
+  bool includeRelaxed = false,
   bool Function()? cancelled,
 }) async {
   final analysis = StepTrialAnalysis(
@@ -562,6 +603,10 @@ Future<StepTrialAnalysis?> analyzeRecording(
     captureFrames: captureFrames,
     includeRevision3: includeRevision3,
     includeRevision4: includeRevision4,
+    includeRelaxed: includeRelaxed,
+    relaxedSource: trial.state.isStreaming(MotionSensor.linearAcceleration)
+        ? MotionSensor.linearAcceleration
+        : trial.state.accelerationSource,
   );
   for (var index = 0; index < trial.samples.length; index++) {
     analysis.add(trial.samples[index]);
@@ -586,11 +631,19 @@ List<int> recordedFootfalls(MotionTrial trial) {
 }
 
 class _StepCapture {
-  _StepCapture(this.state, this.analysis, this.startedAt, this.startNanos);
+  _StepCapture(
+    this.state,
+    this.analysis,
+    this.startedAt,
+    this.startNanos,
+    this.cycles,
+  );
 
   final MotionState state;
   final StepTrialAnalysis analysis;
   final DateTime startedAt;
+  final ExperimentalStepCycles? cycles;
+  final cycleBatches = StepCycleBatchLog();
   final int startNanos;
   int get limitNanos => startNanos + MotionTrial.durationLimitNanos;
   int latestSampleNanos = 0;
@@ -607,6 +660,7 @@ class _StepCapture {
       'timestampNanos': sample.timestampNanos,
       'arrivalNanos': sample.arrivalNanos,
       'batchNanos': batchNanos,
+      if (sample.accuracy != null) 'androidAccuracy': sample.accuracy,
       'values': [
         for (final value in sample.values)
           value.isFinite ? value : value.toString(),
@@ -654,6 +708,16 @@ class _StepCapture {
             },
         ],
         'discardedExamples': discardedExamples,
+        if (cycles case final experiment?) ...{
+          'stepCycleInput': cycleBatches.toJson(),
+          'stepCycleExperiment': {
+            ...experiment.summary(),
+            'featureColumns': cycleFeatureNames,
+            'decisions': experiment.decisions
+                .map(ExperimentalStepCycles.decisionJson)
+                .toList(),
+          },
+        },
         'processedFrameColumns': [
           'timestampNanos',
           'orientation',

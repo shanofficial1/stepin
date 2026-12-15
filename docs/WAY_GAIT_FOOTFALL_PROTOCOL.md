@@ -1,6 +1,6 @@
 # WAY synchronized footfall collection protocol
 
-This protocol defines a future offline research capture. The current WAY archives support trial-level count checks. They contain no synchronized positive footfall timestamps.
+The [Walking Pattern Dataset Collector](WALKING_DATASET_COLLECTOR.md) now captures the phone-side sensor streams and accepts optional manually entered reference offsets. Reference hardware and clock ties are collected externally under this protocol. The earlier WAY archives support trial-level count checks and contain no synchronized positive footfall timestamps.
 
 ## Capture and reference clocks
 

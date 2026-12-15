@@ -6,6 +6,7 @@ enum MotionSensor {
   linearAcceleration,
   gyroscope,
   rotationVector,
+  magnetometer,
 }
 
 class MotionSample {
@@ -15,6 +16,7 @@ class MotionSample {
     this.values, {
     this.arrivalNanos,
     this.batchNanos,
+    this.accuracy,
   });
 
   final MotionSensor sensor;
@@ -23,6 +25,7 @@ class MotionSample {
 
   /// Android elapsed time at callback entry, when supplied by the adapter.
   final int? arrivalNanos, batchNanos;
+  final int? accuracy;
 
   bool get isValid {
     if (timestampNanos < 0 || values.any((value) => !value.isFinite)) {

@@ -1,6 +1,7 @@
 import 'dart:collection';
 
 import 'motion_processor.dart';
+import 'relaxed_step_detector.dart';
 import 'step_detector.dart';
 import 'step_detector_config.dart';
 
@@ -24,16 +25,19 @@ class StepMotionSession {
     this.legacyHorizontalProjection = false,
     bool experimentalRevision3 = false,
     bool experimentalRevision4 = false,
+    this.relaxed = false,
     Revision4CandidateSignal revision4Signal =
         Revision4CandidateSignal.compensatedVertical,
-  }) : detector = StepDetector(
-         config: config,
-         collectDiagnostics: collectDiagnostics,
-         ablation: ablation,
-         experimentalRevision3: experimentalRevision3,
-         experimentalRevision4: experimentalRevision4,
-         revision4Signal: revision4Signal,
-       ),
+  }) : detector = relaxed
+           ? RelaxedAdaptiveStepDetector()
+           : StepDetector(
+               config: config,
+               collectDiagnostics: collectDiagnostics,
+               ablation: ablation,
+               experimentalRevision3: experimentalRevision3,
+               experimentalRevision4: experimentalRevision4,
+               revision4Signal: revision4Signal,
+             ),
        _motion = MotionProcessor(
          maxOrientationAgeNanos: ablation == StepAblation.sensorAge
              ? config.orientationAgeNanos * 2
@@ -43,6 +47,7 @@ class StepMotionSession {
   final MotionSensor? accelerationSensor;
   final StepDetector detector;
   final bool legacyHorizontalProjection;
+  final bool relaxed;
   final MotionProcessor _motion;
   final _gyroscope = ListQueue<MotionSample>();
   static const _gyroHistoryLimit = 64;
@@ -96,8 +101,16 @@ class StepMotionSession {
         detector.experimentalRevision3 || detector.experimentalRevision4;
     final decision = detector.add(
       time,
-      vertical: acceleration.metersPerSecondSquared,
-      horizontal: acceleration.horizontalMetersPerSecondSquared,
+      vertical:
+          acceleration.metersPerSecondSquared ??
+          (relaxed
+              ? acceleration.magnitudeMetersPerSecondSquared -
+                    (kind == MotionSensor.accelerometer
+                        ? MotionProcessor.gravityMetersPerSecondSquared
+                        : 0)
+              : null),
+      horizontal:
+          acceleration.horizontalMetersPerSecondSquared ?? (relaxed ? 0 : null),
       angularSpeedSquared: v == null
           ? null
           : v[0] * v[0] + v[1] * v[1] + v[2] * v[2],

@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../app/step_comparison_export.dart';
 import '../../app/step_test_controller.dart';
 import '../../app/step_trial_analysis.dart';
+import '../../engine/motion/experimental_imu_aligner.dart';
+import '../../engine/motion/experimental_step_cycles.dart';
 import '../../engine/motion/motion_processor.dart';
 import '../../engine/motion/step_detector.dart';
 import '../../infrastructure/motion/android_motion_source.dart';
@@ -25,6 +28,9 @@ class _StepTestPageState extends State<StepTestPage> {
   );
   bool _exporting = false;
   bool _requestingPermission = false;
+  bool _loadingCycleForest = false;
+  StepCycleForest? _loadedForest;
+  String? _cycleLoadError;
   String? _permissionMessage;
   String? _footfallError;
   String? _countErrorText;
@@ -122,6 +128,9 @@ class _StepTestPageState extends State<StepTestPage> {
           config: _test.config,
           includeRevision3: _test.includeRevision3,
           includeRevision4: _test.includeRevision4,
+          includeRelaxed: _test.includeRelaxed,
+          cycleForest: _test.comparisonEnabled ? _test.cycleForest : null,
+          cycleBufferMs: _test.cycleBufferMs,
           ablation: _test.ablation,
           footfallOffsetsMs: _test.replayId == trial.id
               ? _test.footfallOffsetsMs
@@ -144,6 +153,27 @@ class _StepTestPageState extends State<StepTestPage> {
     if (message != null) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  Future<void> _toggleCycles(bool enabled) async {
+    if (!enabled) {
+      setState(() => _test.cycleForest = null);
+      return;
+    }
+    setState(() {
+      _loadingCycleForest = true;
+      _cycleLoadError = null;
+    });
+    try {
+      _loadedForest ??= StepCycleForest.fromJson(
+        await rootBundle.loadString('assets/research/step_cycle_forest.json'),
+      );
+      if (mounted) _test.cycleForest = _loadedForest;
+    } catch (_) {
+      _cycleLoadError = 'Could not load the experimental cycle forest.';
+    } finally {
+      if (mounted) setState(() => _loadingCycleForest = false);
     }
   }
 
@@ -193,7 +223,8 @@ class _StepTestPageState extends State<StepTestPage> {
                 _test.busy ||
                     _test.saveFailed ||
                     _exporting ||
-                    _requestingPermission
+                    _requestingPermission ||
+                    _loadingCycleForest
                 ? null
                 : () {
                     if (_test.replayId != null) _clearFootfalls();
@@ -248,6 +279,14 @@ class _StepTestPageState extends State<StepTestPage> {
       if (_test.comparisonEnabled) ...[
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
+          title: const Text('Include Relaxed Adaptive Step Detector'),
+          value: _test.includeRelaxed,
+          onChanged: _test.busy || _exporting
+              ? null
+              : (enabled) => setState(() => _test.includeRelaxed = enabled),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
           title: const Text('Include experimental Revision 3'),
           value: _test.includeRevision3,
           onChanged: _test.busy || _exporting
@@ -262,6 +301,29 @@ class _StepTestPageState extends State<StepTestPage> {
               ? null
               : (enabled) => setState(() => _test.includeRevision4 = enabled),
         ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Include synchronized step cycles'),
+          subtitle: Text(_cycleLoadError ?? 'Experimental Random Forest'),
+          value: _test.cycleForest != null,
+          onChanged: _test.busy || _exporting || _loadingCycleForest
+              ? null
+              : _toggleCycles,
+        ),
+        if (_test.cycleForest != null)
+          DropdownButtonFormField<int>(
+            initialValue: _test.cycleBufferMs,
+            decoration: const InputDecoration(
+              labelText: 'Sensor timestamp buffer',
+            ),
+            items: [
+              for (final ms in ExperimentalImuAligner.bufferOptions)
+                DropdownMenuItem(value: ms, child: Text('$ms ms')),
+            ],
+            onChanged: _test.busy || _exporting
+                ? null
+                : (ms) => setState(() => _test.cycleBufferMs = ms!),
+          ),
         OutlinedButton(
           onPressed: _test.busy || _exporting || _requestingPermission
               ? null
@@ -504,6 +566,44 @@ class _StepTestPageState extends State<StepTestPage> {
               ),
             if (run.ablation != null) const Text('Diagnostic ablation only'),
             ..._histograms(run),
+          ],
+        ),
+      if (_test.stepCycles case final cycles?)
+        ExpansionTile(
+          key: const ValueKey('step-cycle-experiment'),
+          tilePadding: EdgeInsets.zero,
+          title: const Text(ExperimentalStepCycles.name),
+          subtitle: Text(
+            '${cycles.accepted} accepted · ${cycles.decisions.length} complete cycles',
+          ),
+          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Count error · ${_countError(cycles.accepted, actual)}'),
+            Text(
+              '${cycles.alignment.bufferMs} ms watermark · '
+              '${cycles.alignment.frames} aligned frames · '
+              '${cycles.alignment.accelerationSensor.name}',
+            ),
+            Text(
+              '${cycles.incomplete} incomplete · ${cycles.interrupted} interrupted · '
+              '${cycles.rejected} rejected by forest',
+            ),
+            Text(
+              '${cycles.alignment.lateInputs} late · ${cycles.alignment.duplicateInputs} duplicate · '
+              '${cycles.alignment.overflowInputs} overflow inputs',
+            ),
+            if (cycles.alignment.gaps.isNotEmpty)
+              Text(
+                cycles.alignment.gaps.entries
+                    .map((e) => '${e.key.name} ${e.value}')
+                    .join(' · '),
+              ),
+            if (cycles.decisions.lastOrNull case final latest?)
+              Text(
+                'Latest forest score ${latest.score?.toStringAsFixed(3) ?? '—'} '
+                '· threshold ${cycles.forest!.threshold.toStringAsFixed(3)}',
+              ),
+            Text('Processing · ${cycles.processingMicros} µs'),
           ],
         ),
       _nativeResult(

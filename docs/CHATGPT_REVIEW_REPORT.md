@@ -1,5 +1,19 @@
 # WAY technical review
 
+The production fusion update applies resolved step displacement from calibrated heading or fresh BLE direction and exposes independent detector, PDR and BLE filter settings. [Cause of the held marker, implementation and tests](STEP_POSITION_INTEGRATION.md)
+
+BLE ranges above the usable limit are now excluded before distance smoothing or positioning. Both B1 fixed profiles reproduce a 200–240 m extrapolation at weak RSSI. WAY also supports an independent **Manual Calibration** profile and two-point entry. [Root cause, calibration workflow and verification](DISTANCE_CALIBRATION.md#investigation-of-200240-m-estimates)
+
+The current build separates the three-second startup marker window from BLE acquisition and adds map visibility, calibrated phone heading and a production Positioning Monitor. The fingerprint tool's capture, reference format, matching score and repeatable field procedure are documented with the new controls. [Fingerprint and positioning diagnostics](FINGERPRINT_AND_POSITIONING_MONITOR.md)
+
+## Selectable distance calibration
+
+The map's **Settings → Distance Calibration** now selects one of three profiles for all live distance and positioning modules. Original Experimental is the initial default. Corrected Graph preserves the screenshot-derived metrics separately from the uncertainty used by fusion. The in-app measurement tool saves individual fits in app-private storage. [Parameters, switching behavior and measurement procedure](DISTANCE_CALIBRATION.md)
+
+## 13 December submission build
+
+The submission build adds the relaxed navigation detector with Revision 2 fallback, bounded per-beacon RSSI conditioning, multi-beacon direction checks and a durable last-position snapshot with fresh BLE relocalization. The original technical review below records earlier detector and positioning phases. [Current algorithms, settings and field checklist](SUBMISSION_BUILD.md)
+
 11 December 2026 · Flutter Android · `com.way.indoornav.way`
 
 ## Field acceptance update
@@ -254,6 +268,8 @@ flowchart LR
 **Integration verification.** Rejected decisions never touch accepted counts in PDR, k adaptation, motion branches or the marker. Accepted count includes steps whose longitudinal travel is unknown or zero. `PdrService.addStep` additionally guards timestamp and length validity. A false acceptance can nevertheless add walking distance, increase PDR/fusion uncertainty, change motion classification or start competing direction hypotheses. If a trusted direction is already available it can predict a false displacement, animate it and change remaining distance until corrected. Calibration filters reduce, but cannot categorically exclude, contaminated batches. Stable BLE can support little longitudinal displacement or reanchor and hold, but cannot establish that a brief genuine step did not happen. The detector has no BLE input and no multi-step minimum.
 
 ## H. Developer Tools and exports
+
+**Walking Pattern Dataset Collector** records raw Android motion, posture and native step references in its own JSONL format. Saved trials can be corrected and exported individually or as a ZIP. Its Android listener feeds only the research recorder. [Collector instructions and schema](WALKING_DATASET_COLLECTOR.md)
 
 All pages open from the map's **Developer Tools** menu. Controls described below apply to that page's state.
 

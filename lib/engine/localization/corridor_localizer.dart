@@ -1,9 +1,11 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../../config/positioning_options.dart';
 import '../../config/site_config.dart';
 import '../rssi/log_distance_ranging.dart';
 import '../rssi/rssi_filter.dart';
+import 'nearest_two_beacon_estimator.dart';
 
 /// Provisional settings for the offline RSSI baseline.
 final class CorridorEstimatorSettings {
@@ -15,6 +17,7 @@ final class CorridorEstimatorSettings {
     this.similarCostMargin = 1,
     this.modeSeparationMeters = 1,
     this.maxCompatibleSpanMeters = 3,
+    this.maxMultiBeaconSpanMeters,
     this.maxMeanLoss = 4,
   }) {
     for (final (name, value) in [
@@ -25,6 +28,8 @@ final class CorridorEstimatorSettings {
       ('similarCostMargin', similarCostMargin),
       ('modeSeparationMeters', modeSeparationMeters),
       ('maxCompatibleSpanMeters', maxCompatibleSpanMeters),
+      if (maxMultiBeaconSpanMeters case final span?)
+        ('maxMultiBeaconSpanMeters', span),
       ('maxMeanLoss', maxMeanLoss),
     ]) {
       if (!value.isFinite || value <= 0) {
@@ -44,6 +49,7 @@ final class CorridorEstimatorSettings {
   final double similarCostMargin;
   final double modeSeparationMeters;
   final double maxCompatibleSpanMeters;
+  final double? maxMultiBeaconSpanMeters;
   final double maxMeanLoss;
 }
 
@@ -63,6 +69,7 @@ final class CorridorEstimate {
     this.contributors = const {},
     this.maxResidualInNoiseUnits,
     this.compatibleSpanMeters,
+    this.nearestTwo,
   });
 
   final CorridorEstimateStatus status;
@@ -72,6 +79,11 @@ final class CorridorEstimate {
   /// Largest residual at the chosen grid cell divided by that beacon's noise scale.
   final double? maxResidualInNoiseUnits;
   final double? compatibleSpanMeters;
+  final NearestTwoFix? nearestTwo;
+
+  /// Fit residual in the selected estimator's approximate observation noise.
+  double? get pdrResidualInNoiseUnits =>
+      maxResidualInNoiseUnits ?? nearestTwo?.rangeResidualInNoiseUnits;
 
   /// Boot-relative microseconds keyed by beacons in range at the best cell.
   final Map<String, int> contributors;
@@ -92,6 +104,7 @@ abstract interface class CorridorEstimator {
 final class CorridorLocalizer implements CorridorEstimator {
   CorridorLocalizer(SiteConfig site, {CorridorEstimatorSettings? settings})
     : settings = settings ?? CorridorEstimatorSettings(),
+      nearestTwoEstimator = NearestTwoBeaconEstimator(site),
       _length = site.corridor.lengthMeters {
     final height = site.phoneHeight?.meanMeters;
     if (height != null && height.isFinite && height > 0) {
@@ -118,6 +131,7 @@ final class CorridorLocalizer implements CorridorEstimator {
       final prediction = _BeaconPrediction(
         points.length,
         math.max(calibration.rssiNoiseDb, this.settings.noiseFloorDb),
+        model,
       );
       var inRange = false;
       var usable = true;
@@ -153,6 +167,7 @@ final class CorridorLocalizer implements CorridorEstimator {
 
   static const _maxSegments = 4096;
   final CorridorEstimatorSettings settings;
+  final NearestTwoBeaconEstimator nearestTwoEstimator;
   final double _length;
   @override
   late final double phoneHeightMeters;
@@ -162,6 +177,35 @@ final class CorridorLocalizer implements CorridorEstimator {
   final _predictions = <String, _BeaconPrediction>{};
 
   double _metresAt(int index) => _length * (index / (_scores.length - 1));
+
+  CorridorEstimate estimateNearestTwo(
+    Map<String, BeaconDistance> readings, {
+    required int nowMicros,
+    required Duration freshnessWindow,
+    PositionEstimationMode method = PositionEstimationMode.nearestTwo,
+    BeaconPairSelection? selection,
+  }) {
+    final fix = nearestTwoEstimator.estimate(
+      readings,
+      nowMicros: nowMicros,
+      freshness: freshnessWindow,
+      method: method,
+      selection: selection,
+    );
+    if (fix == null) {
+      return CorridorEstimate(
+        status: readings.isEmpty
+            ? CorridorEstimateStatus.noFreshEvidence
+            : CorridorEstimateStatus.weakEvidence,
+      );
+    }
+    return CorridorEstimate(
+      status: CorridorEstimateStatus.reliable,
+      positionMeters: fix.metres,
+      contributors: fix.contributors,
+      nearestTwo: fix,
+    );
+  }
 
   @override
   CorridorEstimate estimate(
@@ -189,8 +233,7 @@ final class CorridorLocalizer implements CorridorEstimator {
       if (prediction == null ||
           !weight.isFinite ||
           weight <= 0 ||
-          !reading.rssiDbm.isFinite ||
-          reading.rssiDbm < -127 ||
+          !prediction.model.isUsableRssi(reading.rssiDbm) ||
           reading.rssiDbm > 126 ||
           reading.timestampMicros < 0 ||
           reading.timestampMicros > nowMicros ||
@@ -283,7 +326,10 @@ final class CorridorLocalizer implements CorridorEstimator {
         span: span,
       );
     }
-    if (contributors.isEmpty || span > settings.maxCompatibleSpanMeters) {
+    final maximumSpan = contributors.length > 1
+        ? settings.maxMultiBeaconSpanMeters ?? settings.maxCompatibleSpanMeters
+        : settings.maxCompatibleSpanMeters;
+    if (contributors.isEmpty || span > maximumSpan) {
       return result(CorridorEstimateStatus.weakEvidence, span: span);
     }
     return result(CorridorEstimateStatus.reliable, span: span);
@@ -305,11 +351,12 @@ final class CorridorLocalizer implements CorridorEstimator {
 }
 
 final class _BeaconPrediction {
-  _BeaconPrediction(int length, this.noiseDb)
+  _BeaconPrediction(int length, this.noiseDb, this.model)
     : rssi = Float64List(length),
       band = Int8List(length);
 
   final Float64List rssi;
   final Int8List band;
   final double noiseDb;
+  final LogDistanceRanging model;
 }

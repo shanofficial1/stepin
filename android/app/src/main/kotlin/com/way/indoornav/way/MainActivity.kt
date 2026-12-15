@@ -7,6 +7,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 
 class MainActivity : FlutterActivity() {
@@ -14,6 +15,7 @@ class MainActivity : FlutterActivity() {
     private var motion: ForegroundMotionSensors? = null
     private var nativeSteps: NativeStepReferences? = null
     private var motionFiles: MotionTrialFiles? = null
+    private var walkingCapture: WalkingDatasetCapture? = null
     private var mapReferences: MethodChannel? = null
     private var resumed = false
 
@@ -23,33 +25,57 @@ class MainActivity : FlutterActivity() {
         motion = ForegroundMotionSensors(this, flutterEngine.dartExecutor.binaryMessenger)
         nativeSteps = NativeStepReferences(this, flutterEngine.dartExecutor.binaryMessenger)
         motionFiles = MotionTrialFiles(this, flutterEngine.dartExecutor.binaryMessenger)
+        walkingCapture = WalkingDatasetCapture(this, flutterEngine.dartExecutor.binaryMessenger)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         val references = AtomicFile(File(noBackupFilesDir, "map_references.json"))
+        val position = AtomicFile(File(noBackupFilesDir, "last_position.json"))
+        val tuning = AtomicFile(File(noBackupFilesDir, "navigation_settings.json"))
+        val mapDisplay = AtomicFile(File(noBackupFilesDir, "map_display.json"))
+        val positioning = AtomicFile(File(noBackupFilesDir, "positioning_options.json"))
+        val calibrationSelection = AtomicFile(File(noBackupFilesDir, "distance_calibration_selection.json"))
+        val inAppCalibration = AtomicFile(File(noBackupFilesDir, "distance_calibration_in_app.json"))
+        val manualCalibration = AtomicFile(File(noBackupFilesDir, "distance_calibration_manual.json"))
         mapReferences = MethodChannel(messenger, "com.way.indoornav.way/map_references",
             StandardMethodCodec.INSTANCE, messenger.makeBackgroundTaskQueue())
         mapReferences?.setMethodCallHandler { call, result ->
+            val target = when (call.method) {
+                "read", "write" -> references
+                "readPosition", "writePosition" -> position
+                "readSettings", "writeSettings" -> tuning
+                "readMapDisplay", "writeMapDisplay" -> mapDisplay
+                "readPositioningOptions", "writePositioningOptions" -> positioning
+                "readCalibrationSelection", "writeCalibrationSelection" -> calibrationSelection
+                "readInAppCalibration", "writeInAppCalibration" -> inAppCalibration
+                "readManualCalibration", "writeManualCalibration" -> manualCalibration
+                else -> null
+            }
+            if (target == null) {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
             try {
-                when (call.method) {
-                    "read" -> result.success(if (references.baseFile.exists()) {
-                        references.readFully().decodeToString()
-                    } else null)
-                    "write" -> {
-                        val text = call.arguments as? String
-                        if (text == null) {
-                            result.error("invalid_reference_data", "Expected reference JSON", null)
-                        } else {
-                            val stream = references.startWrite()
-                            try {
-                                stream.write(text.encodeToByteArray())
-                                references.finishWrite(stream)
-                            } catch (error: IOException) {
-                                references.failWrite(stream)
-                                throw error
-                            }
-                            result.success(null)
-                        }
+                if (call.method.startsWith("read")) {
+                    val text = try {
+                        target.readFully().decodeToString()
+                    } catch (_: FileNotFoundException) {
+                        null
                     }
-                    else -> result.notImplemented()
+                    result.success(text)
+                } else {
+                    val text = call.arguments as? String
+                    if (text == null || text.length > 262144) {
+                        result.error("invalid_reference_data", "Expected bounded JSON", null)
+                        return@setMethodCallHandler
+                    }
+                    val stream = target.startWrite()
+                    try {
+                        stream.write(text.encodeToByteArray())
+                        target.finishWrite(stream)
+                    } catch (error: IOException) {
+                        target.failWrite(stream)
+                        throw error
+                    }
+                    result.success(null)
                 }
             } catch (error: IOException) {
                 result.error("reference_storage", error.message, null)
@@ -67,6 +93,8 @@ class MainActivity : FlutterActivity() {
         nativeSteps = null
         motionFiles?.dispose()
         motionFiles = null
+        walkingCapture?.dispose()
+        walkingCapture = null
         mapReferences?.setMethodCallHandler(null)
         mapReferences = null
         super.cleanUpFlutterEngine(flutterEngine)
@@ -94,6 +122,7 @@ class MainActivity : FlutterActivity() {
         ble?.setActive(active)
         motion?.setActive(active)
         nativeSteps?.setActive(active)
+        walkingCapture?.setActive(active)
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

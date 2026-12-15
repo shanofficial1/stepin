@@ -35,6 +35,35 @@ final class SiteConfig {
   final FloorPlanReferences references;
 
   bool get hasCorridorAlignment => alignmentIssue == null;
+
+  SiteConfig withBeaconCalibrations(
+    Map<String, LogDistanceCalibration> calibrations,
+  ) => SiteConfig(
+    schemaVersion: schemaVersion,
+    siteId: siteId,
+    siteVersion: siteVersion,
+    siteName: siteName,
+    corridor: corridor,
+    map: map,
+    destinations: destinations,
+    beacons: beacons.map(
+      (beacon) => BeaconConfig(
+        id: beacon.id,
+        macAddress: beacon.macAddress,
+        name: beacon.name,
+        enabled: beacon.enabled,
+        position: beacon.position,
+        longitudinalMeters: beacon.longitudinalMeters,
+        lateralOffsetMeters: beacon.lateralOffsetMeters,
+        calibration: calibrations[beacon.id],
+      ),
+    ),
+    phoneHeight: phoneHeight,
+    floorPlan: floorPlan,
+    alignmentIssue: alignmentIssue,
+    alignmentNotice: alignmentNotice,
+    references: references,
+  );
 }
 
 typedef MapPixel = ({double x, double y});
@@ -99,6 +128,7 @@ final class FloorPlanGeometry {
     required this.walls,
     required this.openings,
     required this.suggestedOpenings,
+    this.configuredOpenings = const {},
     this.corridorSuggestion,
   });
 
@@ -109,6 +139,7 @@ final class FloorPlanGeometry {
   final List<List<MapPixel>> wallPolygons, doorLeafPolygons;
   final Map<String, MapSegment> walls, openings;
   final Map<String, String> suggestedOpenings;
+  final Map<String, String> configuredOpenings;
   final ({MapSegment overlap, double shorterWallMm, double longerWallMm})?
   corridorSuggestion;
 }
@@ -225,7 +256,7 @@ final class BeaconConfig {
       position.z == null ? 0 : phoneHeightMeters - position.z!;
 }
 
-/// Externally fitted parameters for the R1 log-distance model.
+/// Fitted parameters for the R1 log-distance model.
 final class LogDistanceCalibration {
   const LogDistanceCalibration({
     required this.version,
@@ -238,6 +269,7 @@ final class LogDistanceCalibration {
     required this.rssiNoiseDb,
     this.provisional = false,
     this.rSquared,
+    this.fitRmseDb,
   });
 
   final String version;
@@ -250,6 +282,7 @@ final class LogDistanceCalibration {
   final double rssiNoiseDb;
   final bool provisional;
   final double? rSquared;
+  final double? fitRmseDb;
 }
 
 final class PhoneHeightConfig {

@@ -56,7 +56,10 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('AI LAB'));
       await tester.pumpAndSettle();
-      expect(find.text('Room guidance unavailable'), findsOneWidget);
+      expect(
+        find.text('Align the corridor to start this route'),
+        findsOneWidget,
+      );
       expect(destinationLayer, paintsExactlyCountTimes(#drawPath, 2));
       expect(positionLayer, paintsNothing);
     },
@@ -146,13 +149,17 @@ void main() {
           lessThan(1e-7),
         );
       }
+      final selectedThresholds = <Offset>[];
       expect(
         destinationLayer,
-        paints
-          ..circle(radius: 3)
-          ..circle(radius: 3)
-          ..circle(x: threshold.dx, y: threshold.dy, radius: 10),
+        paints..everything((method, args) {
+          if (method == #drawCircle && args[1] == 10) {
+            selectedThresholds.add(args[0] as Offset);
+          }
+          return true;
+        }),
       );
+      expect(selectedThresholds, [threshold, threshold]);
       expect(
         positionLayer,
         paints
@@ -191,7 +198,7 @@ void main() {
 
       held.value = const Duration(seconds: 3);
       await tester.pump();
-      expect(routeLayer, paintsNothing);
+      expect(routeLayer, paintsExactlyCountTimes(#drawLine, 1));
       expect(
         positionLayer,
         paints

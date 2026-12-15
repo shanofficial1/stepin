@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:way/app/step_comparison_export.dart';
 import 'package:way/app/step_test_controller.dart';
 import 'package:way/app/step_trial_analysis.dart';
+import 'package:way/engine/motion/experimental_step_cycles.dart';
 import 'package:way/engine/motion/motion_processor.dart';
 import 'package:way/infrastructure/motion/motion_source.dart';
 import 'package:way/infrastructure/motion/motion_trial_store.dart';
@@ -126,17 +128,31 @@ void main() {
       final store = _Store();
       var imuSubscriptions = 0;
       var nativeSubscriptions = 0;
-      final test = StepTestController(
-        () {
-          imuSubscriptions++;
-          return imu.stream;
-        },
-        store,
-        nativeEvents: () {
-          nativeSubscriptions++;
-          return native.stream;
-        },
-      )..comparisonEnabled = true;
+      final test =
+          StepTestController(
+              () {
+                imuSubscriptions++;
+                return imu.stream;
+              },
+              store,
+              nativeEvents: () {
+                nativeSubscriptions++;
+                return native.stream;
+              },
+            )
+            ..comparisonEnabled = true
+            ..cycleForest = StepCycleForest.fromJson(
+              jsonEncode({
+                'format': 'way.experimental.cycle_forest.v1',
+                'features': cycleFeatureNames,
+                'threshold': .5,
+                'trees': [
+                  [
+                    [-1, -2, -1, -1, 1],
+                  ],
+                ],
+              }),
+            );
       addTearDown(() async {
         test.dispose();
         await imu.close();
@@ -168,13 +184,18 @@ void main() {
       expect(test.analysis!.runs, hasLength(4));
       imu.add(
         MotionBatch(start + 100000000, 1, [
-          MotionSample(MotionSensor.rotationVector, start, const [0, 0, 0, 1]),
           MotionSample(MotionSensor.accelerometer, start + 20000000, const [
             0,
             0,
             9.80665,
-          ]),
-        ]),
+          ], accuracy: 2),
+          MotionSample(MotionSensor.rotationVector, start, const [
+            0,
+            0,
+            0,
+            1,
+          ], accuracy: 3),
+        ], bridgeBatchId: 71),
       );
       native.add(
         NativeStepReading(
@@ -199,6 +220,15 @@ void main() {
       final recorded = store.trials.values.single;
       expect(recorded.actualSteps, isNull);
       expect(recorded.samples, hasLength(2));
+      final cycleInput = recorded.stepAnalysis!['stepCycleInput'] as Map;
+      expect(
+        (cycleInput['batches'] as List).single,
+        containsPair('bridgeBatchId', 71),
+      );
+      expect((cycleInput['batches'] as List).single['rows'], [
+        [1, 2],
+        [0, 3],
+      ]);
       expect(
         test.nativeTrial?.counterDelta(recorded.startNanos, recorded.endNanos),
         1,
@@ -208,6 +238,7 @@ void main() {
         1,
       );
       await test.replay(test.saved.single);
+      expect(test.stepCycles, isNotNull);
       await test.saveGroundTruth(recorded, parseStepCount('0'), const []);
       expect(test.saved.single.actualSteps, 0);
       expect(test.actualSteps, 0);
@@ -224,6 +255,7 @@ void main() {
       final csv = await buildStepComparisonCsv(
         annotated,
         includeRevision4: true,
+        cycleForest: test.cycleForest,
       );
       expect(
         csv!.rows.any((row) => row.contains('ground_truth_footfall')),
@@ -231,6 +263,10 @@ void main() {
       );
       expect(
         csv.rows.any((row) => row.contains(StepTrialAlgorithm.revision4.title)),
+        isTrue,
+      );
+      expect(
+        csv.rows.any((row) => row.contains('experimental_cycle_replay')),
         isTrue,
       );
       expect(

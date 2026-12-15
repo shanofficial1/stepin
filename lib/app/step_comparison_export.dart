@@ -1,11 +1,13 @@
 import 'dart:convert';
 
+import '../engine/motion/experimental_step_cycles.dart';
 import '../engine/motion/step_detector.dart';
 import '../engine/motion/step_detector_config.dart';
 import '../infrastructure/motion/motion_trial_store.dart';
 import '../infrastructure/motion/native_step_source.dart';
 import '../infrastructure/motion/pdr_csv_store.dart';
 import '../infrastructure/motion/positioning_trace.dart';
+import 'step_cycle_replay.dart';
 import 'step_test_controller.dart';
 import 'step_trial_analysis.dart';
 
@@ -17,6 +19,9 @@ Future<DiagnosticCsvTrial?> buildStepComparisonCsv(
   bool Function()? cancelled,
   bool includeRevision3 = false,
   bool includeRevision4 = false,
+  bool includeRelaxed = false,
+  StepCycleForest? cycleForest,
+  int cycleBufferMs = 40,
 }) async {
   final replay = await analyzeRecording(
     trial,
@@ -25,6 +30,7 @@ Future<DiagnosticCsvTrial?> buildStepComparisonCsv(
     captureFrames: true,
     includeRevision3: includeRevision3,
     includeRevision4: includeRevision4,
+    includeRelaxed: includeRelaxed,
     cancelled: cancelled,
   );
   if (replay == null || cancelled?.call() == true) return null;
@@ -76,6 +82,32 @@ Future<DiagnosticCsvTrial?> buildStepComparisonCsv(
       trace.record('step_decision', decision.decisionNanos, {
         'algorithm': run.profile.id,
         ..._csvFields(stepDecisionFields(decision)),
+      });
+    }
+  }
+  final cycles = createExperimentalStepCycles(
+    trial.state,
+    start,
+    cycleBufferMs,
+    cycleForest,
+  );
+  if (cycles != null) {
+    await replayStepCycles(trial, cycles, cancelled: cancelled);
+    if (cancelled?.call() == true) return null;
+    trace.record('algorithm_summary', end, {
+      'algorithm': 'J',
+      'result_source': 'experimental_cycle_replay',
+      'acceptedSteps': cycles.accepted,
+      'countError': trial.actualSteps == null
+          ? null
+          : cycles.accepted - trial.actualSteps!,
+      'candidate_feature_columns': jsonEncode(cycleFeatureNames),
+      ..._csvFields(cycles.summary()),
+    });
+    for (final cycle in cycles.decisions) {
+      trace.record('experimental_cycle_decision', cycle.deliveryNanos, {
+        'algorithm': 'J',
+        ..._csvFields(ExperimentalStepCycles.decisionJson(cycle)),
       });
     }
   }

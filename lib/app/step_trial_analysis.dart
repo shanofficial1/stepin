@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../engine/motion/motion_processor.dart';
+import '../engine/motion/relaxed_step_detector.dart';
 import '../engine/motion/revision3_step_classifier.dart';
 import '../engine/motion/step_detector.dart';
 import '../engine/motion/step_detector_config.dart';
@@ -20,7 +21,8 @@ enum StepTrialAlgorithm {
   noPropagation('D', 'Revision 2 · Gyro propagation disabled'),
   ablation('G', 'Revision 2 · Single-feature ablation'),
   revision3('H', 'Revision 3 · ${Revision3StepClassifier.technicalName}'),
-  revision4('I', 'Revision 4 · ${Revision4StepDetector.technicalName}');
+  revision4('I', 'Revision 4 · ${Revision4StepDetector.technicalName}'),
+  relaxed('K', RelaxedAdaptiveStepDetector.name);
 
   const StepTrialAlgorithm(this.id, this.title);
   final String id, title;
@@ -30,7 +32,7 @@ enum StepTrialAlgorithm {
       enableHandlingValidation: false,
       gyroProjectionAgeNanos: 0,
     ),
-    revision2 || ablation || revision3 || revision4 => current,
+    revision2 || ablation || revision3 || revision4 || relaxed => current,
     noHandling => current.withComparisonOverrides(
       enableHandlingValidation: false,
     ),
@@ -47,6 +49,8 @@ final class StepTrialAnalysis {
     bool captureFrames = false,
     bool includeRevision3 = false,
     bool includeRevision4 = false,
+    bool includeRelaxed = false,
+    MotionSensor? relaxedSource,
   }) : runs = [
          for (final profile in [
            if (comparison) StepTrialAlgorithm.revision1,
@@ -58,10 +62,13 @@ final class StepTrialAnalysis {
            ],
            if (includeRevision3) StepTrialAlgorithm.revision3,
            if (includeRevision4) StepTrialAlgorithm.revision4,
+           if (includeRelaxed) StepTrialAlgorithm.relaxed,
          ])
            StepAlgorithmRun(
              profile,
-             accelerationSensor,
+             profile == StepTrialAlgorithm.relaxed
+                 ? relaxedSource ?? accelerationSensor
+                 : accelerationSensor,
              profile.configFor(config),
              ablation: profile == StepTrialAlgorithm.ablation ? ablation : null,
              captureFrames:
@@ -146,6 +153,7 @@ final class StepAlgorithmRun {
          ablation: ablation,
          experimentalRevision3: profile == StepTrialAlgorithm.revision3,
          experimentalRevision4: profile == StepTrialAlgorithm.revision4,
+         relaxed: profile == StepTrialAlgorithm.relaxed,
        );
 
   final StepTrialAlgorithm profile;
@@ -253,6 +261,7 @@ final class StepAlgorithmRun {
       StepTrialAlgorithm.revision1 => 1,
       StepTrialAlgorithm.revision3 => 3,
       StepTrialAlgorithm.revision4 => 4,
+      StepTrialAlgorithm.relaxed => 'relaxed',
       _ => StepDetectorConfig.revision,
     },
     'config': detector.config.toJson(),

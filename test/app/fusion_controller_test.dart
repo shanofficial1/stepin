@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:way/app/ble_scan_controller.dart';
 import 'package:way/app/corridor_position_controller.dart';
@@ -12,6 +13,7 @@ import 'package:way/infrastructure/ble/ble_scanner.dart';
 import 'package:way/infrastructure/motion/motion_source.dart';
 import 'package:way/infrastructure/motion/pdr_csv_store.dart';
 import 'package:way/infrastructure/motion/positioning_trace.dart';
+import 'package:way/presentation/developer/positioning_monitor_page.dart';
 
 import '../fixtures/corridor_localization_replay.dart';
 import '../fixtures/pdr_motion_replay.dart';
@@ -72,6 +74,21 @@ void main() {
       await tester.pump(const Duration(milliseconds: 110));
       final initial = controller.displayedMetres.value;
       expect(initial, isNotNull);
+      tester.view.physicalSize = const Size(1000, 2600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PositioningMonitorPage(controller: controller, site: site),
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.textContaining('Calibrated corridor RSSI grid'),
+        findsWidgets,
+      );
+      expect(find.textContaining('Filtered RSSI'), findsWidgets);
 
       final walk = walking('isolated', [600]);
       for (final frame in walk.frames) {
@@ -90,6 +107,23 @@ void main() {
       expect(controller.stepDetector?.acceptedCount, 1);
       expect(controller.revision3Preview?.acceptedCount, 1);
       expect(controller.revision4Preview?.acceptedCount, 1);
+      await tester.pump(const Duration(milliseconds: 510));
+      final counter = find.byKey(const Key('positioning-monitor-step-count'));
+      expect(tester.widget<Text>(counter).data, '1');
+      final stateBeforeReset = controller.navigationFix.value;
+      final readingsBeforeReset = ble
+          .readingFor(site.beacons.first.id)
+          ?.filteredRssiDbm;
+      await tester.ensureVisible(find.text('Reset Counter'));
+      await tester.tap(find.text('Reset Counter'));
+      await tester.pump();
+      expect(tester.widget<Text>(counter).data, '0');
+      expect(controller.navigationFix.value, stateBeforeReset);
+      expect(
+        ble.readingFor(site.beacons.first.id)?.filteredRssiDbm,
+        readingsBeforeReset,
+      );
+      expect(controller.acceptedSteps, 1);
       for (final frame in walking(
         'rotation handling',
         [640],
@@ -179,6 +213,7 @@ void main() {
       expect(controller.revision4Preview, isNull);
       scanner.stream.add(const BleScanState(BleScanStatus.inactive, 5000000));
       await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 }

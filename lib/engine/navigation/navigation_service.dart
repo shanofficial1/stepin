@@ -53,8 +53,8 @@ final class NavigationSettings {
     this.approachRadiusMetres = 2,
     this.minimumConfidence = 0.35,
     this.maximumUncertaintyMetres = 1.8,
-    this.arrivalConfidence = 0.58,
-    this.arrivalUncertaintyMetres = 0.65,
+    this.arrivalConfidence = 0.40,
+    this.arrivalUncertaintyMetres = 1.5,
     this.arrivalRounds = 3,
     this.arrivalDwellNanos = 1200000000,
     this.maximumRadioAgeNanos = 2500000000,
@@ -177,10 +177,12 @@ final class NavigationService {
     final selected = destination;
     final corridor = path;
     final metres = fix.metres;
-    positionReliable =
+    final currentPosition =
         corridor != null &&
         metres != null &&
-        validPathDistance(corridor, metres) &&
+        validPathDistance(corridor, metres);
+    positionReliable =
+        currentPosition &&
         !fix.held &&
         _quality(settings.minimumConfidence, settings.maximumUncertaintyMetres);
     if (positionReliable) {
@@ -192,13 +194,10 @@ final class NavigationService {
         corridor == null) {
       return;
     }
-    if (!positionReliable || metres == null) {
-      route = null;
-      remainingMetres = null;
-      direction = CorridorDirection.none;
+    if (!currentPosition || (fix.held && route != null)) {
       _resetMotion();
       _resetArrival(ArrivalValidation.unreliablePosition);
-      state = lastReliableMetres == null && !fix.held && metres == null
+      state = route == null && lastReliableMetres == null && !currentPosition
           ? NavigationState.waitingForPosition
           : NavigationState.positionUncertain;
       return;
@@ -225,6 +224,12 @@ final class NavigationService {
       return;
     }
     remainingMetres = longitudinal + route!.transverseMetres;
+    if (!positionReliable) {
+      _resetMotion();
+      _resetArrival(ArrivalValidation.unreliablePosition);
+      state = NavigationState.positionUncertain;
+      return;
+    }
     _trackMovement(metres, access.metres);
     final measuredDirection = movementDirection;
     movingAway =

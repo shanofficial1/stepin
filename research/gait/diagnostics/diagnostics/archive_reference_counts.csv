@@ -1,0 +1,27 @@
+name,activity,actual_steps,inferred,native_all,native_in_window,archived_revision,archived_revision2_accepted,revision4_logged
+Gentlerepeatedshaking.jsonl,Gentle repeated shaking,0,False,1,1,2,1,False
+Naturalhandshivering.jsonl,Natural hand shivering,0,False,0,0,2,0,False
+X-axisrotation.jsonl,X-axis rotation,0,False,28,28,2,40,False
+backwardwalking.jsonl,Backward walking,5,False,0,0,2,3,False
+gentilrepaetedskaing1.jsonl,Gentle repeated shaking,0,True,2,1,2,1,False
+largeshaking.jsonl,Large shaking,0,False,0,0,2,0,False
+largeshaking1.jsonl,Large shaking,0,True,1,0,2,0,False
+motion-1796967339314234-45fb382f.jsonl,Slow walking,10,False,1,0,2,1,False
+motion-1796967369550583-4aa4ba2f.jsonl,Normal walking,10,False,0,0,2,3,False
+motion-1796967387174161-67aee732.jsonl,Fast walking,10,False,2,0,2,9,False
+motion-1796967416017208-ac44a92a.jsonl,Walking while shaking,10,False,1,0,2,1,False
+motion-1796967459315068-8226cad7.jsonl,Walking while rotating,10,False,1,0,2,0,False
+motion-1796967488000228-9fe56f4b.jsonl,Backward walking,10,False,0,0,2,0,False
+motion-1796967506147963-d76d7527.jsonl,Sideways walking,10,False,1,0,2,1,False
+naturalshivering1.jsonl,Natural hand shivering,0,True,0,0,2,0,False
+sidewaywalking.jsonl,Sideways walking,5,False,0,0,2,2,False
+single.jsonl,Single step,1,True,1,0,2,0,False
+singlestep.jsonl,Single step,1,False,1,0,2,0,False
+smallshaking.jsonl,Small shaking,0,False,0,0,2,26,False
+smallskaing1.jsonl,Small shaking,0,True,2,1,2,3,False
+stationary.jsonl,Stationary,0,False,0,0,2,0,False
+stationary1.jsonl,Stationary,0,True,1,0,2,0,False
+twostep.jsonl,Two steps,2,True,1,0,2,0,False
+xroattion1.jsonl,X-axis rotation,0,True,30,29,2,37,False
+yrotation1.jsonl,Y-axis rotation,0,True,0,0,2,0,False
+zdirection1.jsonl,Z-axis rotation,0,True,0,0,2,0,False

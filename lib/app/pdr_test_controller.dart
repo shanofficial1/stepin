@@ -214,7 +214,7 @@ class PdrTestController extends ChangeNotifier {
     final oldest = _bleOldest;
     final newest = _bleNewest;
     final metres = _bleMeters;
-    final residual = estimate.maxResidualInNoiseUnits;
+    final residual = estimate.pdrResidualInNoiseUnits;
     _bleContributors = estimate.contributors.length;
     _bleMaxResidual = residual;
     final now = math.max(_now, newest ?? 0);

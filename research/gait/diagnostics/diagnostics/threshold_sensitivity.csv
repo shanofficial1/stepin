@@ -1,0 +1,9 @@
+threshold_reduction,walking_counts,stationary_false,absolute_error,Slow walking,Walking while shaking,Walking while rotating,Single genuine step,Fast walking
+0.0,64,6,59,1,0,1,2,8
+0.05,77,6,58,1,0,4,2,9
+0.1,85,9,59,1,0,6,2,11
+0.15,95,16,66,2,1,8,2,12
+0.2,100,18,69,2,3,8,3,12
+0.3,117,29,85,2,7,11,3,14
+0.4,127,66,122,4,10,11,3,14
+0.6,165,290,378,7,21,23,3,16
