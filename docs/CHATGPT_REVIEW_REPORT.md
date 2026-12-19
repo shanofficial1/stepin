@@ -1,26 +1,12 @@
 # WAY technical review
 
-The production fusion update applies resolved step displacement from calibrated heading or fresh BLE direction and exposes independent detector, PDR and BLE filter settings. [Cause of the held marker, implementation and tests](STEP_POSITION_INTEGRATION.md)
-
-BLE ranges above the usable limit are now excluded before distance smoothing or positioning. Both B1 fixed profiles reproduce a 200–240 m extrapolation at weak RSSI. WAY also supports an independent **Manual Calibration** profile and two-point entry. [Root cause, calibration workflow and verification](DISTANCE_CALIBRATION.md#investigation-of-200240-m-estimates)
-
-The current build separates the three-second startup marker window from BLE acquisition and adds map visibility, calibrated phone heading and a production Positioning Monitor. The fingerprint tool's capture, reference format, matching score and repeatable field procedure are documented with the new controls. [Fingerprint and positioning diagnostics](FINGERPRINT_AND_POSITIONING_MONITOR.md)
-
-## Selectable distance calibration
-
-The map's **Settings → Distance Calibration** now selects one of three profiles for all live distance and positioning modules. Original Experimental is the initial default. Corrected Graph preserves the screenshot-derived metrics separately from the uncertainty used by fusion. The in-app measurement tool saves individual fits in app-private storage. [Parameters, switching behavior and measurement procedure](DISTANCE_CALIBRATION.md)
-
-## 13 December submission build
-
-The submission build adds the relaxed navigation detector with Revision 2 fallback, bounded per-beacon RSSI conditioning, multi-beacon direction checks and a durable last-position snapshot with fresh BLE relocalization. The original technical review below records earlier detector and positioning phases. [Current algorithms, settings and field checklist](SUBMISSION_BUILD.md)
-
 11 December 2026 · Flutter Android · `com.way.indoornav.way`
 
 ## Field acceptance update
 
 Shan's subsequent Revision 2 phone test passed **3 of 15** activities. Stationary shaking trials produced **14 false accepted steps**, while genuine walking produced **12 counts for 63 actual steps**, a **19.05% count ratio**. X/Y/Z stationary rotation each counted zero. Single steps, two-step trials, backward and sideways walking counted zero. Revision 2 failed field acceptance. The 197-test and 32/32 synthetic results below are historical software checks.
 
-The subsequent investigation adds a detection funnel, complete applicable failure statistics for closed candidates, comparison of four custom profiles and available Android native references, and reproducible capture/replay. It preserves production step rules. The [field failure report](STEP_DETECTION_FIELD_FAILURE_REPORT.md) contains the complete physical results, source-stage analysis, phone procedure and evidence still needed.
+The subsequent investigation adds a deccccccctection funnel, complete applicable failure statistics for closed candidates, comparison of four custom profiles and available Android native references, and reproducible capture/replay. It preserves production step rules. The [field failure report](STEP_DETECTION_FIELD_FAILURE_REPORT.md) contains the complete physical results, source-stage analysis, phone procedure and evidence still needed.
 
 The nine later Android captures reproduced all archived Revision 2 decisions in replay. On those development captures, experimental Revision 3 reduced stationary false accepts from 67 to 5 and detected the isolated step. It counted six in each five-step backward and sideways trial. Revision 3 is available in Step Test and System Test diagnostics. Field acceptance still requires independent trials. [Revision 3 design and results](STEP_DETECTION_REVISION_3_REPORT.md)
 
