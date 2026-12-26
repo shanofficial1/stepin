@@ -29,7 +29,11 @@ typedef BeaconCorridorAnchor = ({
   double relativeNoise,
   double maximumUsableDistance,
 });
-typedef _Range = ({String id, BeaconDistance reading, BeaconCorridorAnchor anchor});
+typedef _Range = ({
+  String id,
+  BeaconDistance reading,
+  BeaconCorridorAnchor anchor,
+});
 
 /// Each consumer (raw estimates or the reliability-weighted pipeline) keeps
 /// its own history. Packet timestamps, not estimator call counts, drive votes.

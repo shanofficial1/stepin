@@ -276,4 +276,40 @@ void main() {
       expect(marker, paintsNothing);
     },
   );
+
+  testWidgets('Simple keeps the heading cone on a held marker during loss', (
+    tester,
+  ) async {
+    final position = ValueNotifier<double?>(5);
+    final heading = ValueNotifier<double?>(45);
+    final held = ValueNotifier<Duration?>(Duration.zero);
+    addTearDown(position.dispose);
+    addTearDown(heading.dispose);
+    addTearDown(held.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CorridorMap(
+          site: aligned,
+          destination: null,
+          reliablePositionMeters: position,
+          heldPositionAge: held,
+          phoneHeading: heading,
+          headingOffset: 0,
+          simpleTracking: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final marker = find.byKey(const Key('user-position-layer'));
+    expect(marker, paintsExactlyCountTimes(#drawPath, 1));
+    heading.value = 130;
+    await tester.pump();
+    expect(marker, paintsExactlyCountTimes(#drawPath, 1));
+    expect(position.value, 5);
+    heading.value = null;
+    await tester.pump();
+    expect(marker, paintsExactlyCountTimes(#drawPath, 0));
+    expect(marker, paintsExactlyCountTimes(#drawCircle, 2));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

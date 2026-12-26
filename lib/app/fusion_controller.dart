@@ -124,7 +124,8 @@ final class FusionController {
   bool get usesSimpleTracking => _options.simpleTwoBeaconTracking;
   final _simple = SimpleTwoBeaconTracking();
   NearestTwoFix? get simplePair => _simple.pair;
-  SimpleTrackingDiagnostics get simpleTrackingDiagnostics => _simple.diagnostics;
+  SimpleTrackingDiagnostics get simpleTrackingDiagnostics =>
+      _simple.diagnostics;
   Timer? _simpleTicker;
   int? _simplePositionNanos;
   late bool _restoringPosition;
@@ -204,8 +205,9 @@ final class FusionController {
   StepDetector? get stepDetector => _motion?.detector;
   StepDetector? get revision3Preview => _revision3Preview?.detector;
   StepDetector? get revision4Preview => _revision4Preview?.detector;
-  double? get bleMeasurementMetres =>
-      usesSimpleTracking ? _simple.target?.metres : quality?.measurement?.metres;
+  double? get bleMeasurementMetres => usesSimpleTracking
+      ? _simple.target?.metres
+      : quality?.measurement?.metres;
 
   void applyPositioningOptions(PositioningOptions next) {
     final detectionChanged = next.stepDetection != _options.stepDetection;
@@ -719,7 +721,8 @@ final class FusionController {
     processingMicros = _timing.elapsedMicroseconds;
   }
 
-  Duration get _simpleFreshness => radio.staleTimeout ?? scanner.freshnessWindow;
+  Duration get _simpleFreshness =>
+      radio.staleTimeout ?? scanner.freshnessWindow;
 
   void _updateSimpleTarget(int nowMicros) {
     final estimator = reliability.localizer.nearestTwoEstimator;
@@ -727,21 +730,31 @@ final class FusionController {
     final fresh = <String, BeaconDistance>{};
     for (final entry in ranges.entries) {
       final age = nowMicros - entry.value.timestampMicros;
-      if (age >= 0 && age < _simpleFreshness.inMicroseconds && estimator.anchorFor(entry.key) != null) {
+      if (age >= 0 &&
+          age < _simpleFreshness.inMicroseconds &&
+          estimator.anchorFor(entry.key) != null) {
         fresh[entry.key] = entry.value;
       }
     }
     var pair = radio.tracking.value.estimate.nearestTwo;
     if (pair != null && !pair.contributors.keys.every(fresh.containsKey)) {
-      pair = estimator.estimate(fresh, nowMicros: nowMicros, freshness: _simpleFreshness);
+      pair = estimator.estimate(
+        fresh,
+        nowMicros: nowMicros,
+        freshness: _simpleFreshness,
+      );
     }
     final single = fresh.length == 1 ? fresh.entries.single : null;
     _simple.update(
       availableBeacons: fresh.length,
       pair: pair,
-      single: single == null ? null : (
-        id: single.key, reading: single.value, anchor: estimator.anchorFor(single.key)!,
-      ),
+      single: single == null
+          ? null
+          : (
+              id: single.key,
+              reading: single.value,
+              anchor: estimator.anchorFor(single.key)!,
+            ),
       allowInitialFix: !_restoringPosition,
     );
     if (_simple.target == null) {
@@ -753,7 +766,8 @@ final class FusionController {
       if (scanner.status != BleScanStatus.scanning) {
         _clearSimpleTarget();
       } else if (_simple.target case final current?
-          when now - current.timestampMicros >= _simpleFreshness.inMicroseconds) {
+          when now - current.timestampMicros >=
+              _simpleFreshness.inMicroseconds) {
         _updateSimpleTarget(now);
       }
       if (!_restoringPosition) {
@@ -1315,10 +1329,12 @@ final class FusionController {
     final now = math.max(navigationFix.value.nowNanos, nowNanos);
     final held = metres != null && target == null;
     if (metres != displayedMetres.value) _simplePositionNanos = now;
-    acquisitionStatus.value = _scannerAcquisitionIssue ??
+    acquisitionStatus.value =
+        _scannerAcquisitionIssue ??
         (target != null && _simple.method == SimpleTrackingMethod.twoBeacon
             ? BleAcquisitionStatus.available
-            : metres != null ? BleAcquisitionStatus.reducedSignal
+            : metres != null
+            ? BleAcquisitionStatus.reducedSignal
             : BleAcquisitionStatus.waitingForReadings);
     heldAge.value = held ? Duration.zero : null;
     displayedMetres.value = metres;
@@ -1332,7 +1348,10 @@ final class FusionController {
       nowNanos: now,
       positionNanos: metres == null ? null : _simplePositionNanos,
       radioNanos:
-          target != null && target.supportsArrival && metres != null && (metres - target.metres).abs() <= .5
+          target != null &&
+              target.supportsArrival &&
+              metres != null &&
+              (metres - target.metres).abs() <= .5
           ? target.timestampMicros * 1000
           : null,
     );
@@ -1344,17 +1363,18 @@ final class FusionController {
     }
   }
 
-  BleAcquisitionStatus? get _scannerAcquisitionIssue => switch (scanner.status) {
-      BleScanStatus.permissionRequired =>
-        BleAcquisitionStatus.permissionRequired,
-      BleScanStatus.bluetoothOff => BleAcquisitionStatus.bluetoothOff,
-      BleScanStatus.locationOff => BleAcquisitionStatus.locationOff,
-      BleScanStatus.cooldown => BleAcquisitionStatus.restartingScan,
-      BleScanStatus.noBeacons ||
-      BleScanStatus.failed ||
-      BleScanStatus.unsupported => BleAcquisitionStatus.scanningUnavailable,
-      _ => null,
-    };
+  BleAcquisitionStatus? get _scannerAcquisitionIssue =>
+      switch (scanner.status) {
+        BleScanStatus.permissionRequired =>
+          BleAcquisitionStatus.permissionRequired,
+        BleScanStatus.bluetoothOff => BleAcquisitionStatus.bluetoothOff,
+        BleScanStatus.locationOff => BleAcquisitionStatus.locationOff,
+        BleScanStatus.cooldown => BleAcquisitionStatus.restartingScan,
+        BleScanStatus.noBeacons ||
+        BleScanStatus.failed ||
+        BleScanStatus.unsupported => BleAcquisitionStatus.scanningUnavailable,
+        _ => null,
+      };
 
   void _publishAcquisitionStatus() {
     final measured = quality;

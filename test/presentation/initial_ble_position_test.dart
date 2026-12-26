@@ -156,7 +156,7 @@ void main() {
   );
 
   testWidgets(
-    'Simple restores a visible marker, caps the motion and retains a real room route through beacon loss',
+    'Simple restores a marker and keeps a room route through fallback, complete loss and recovery',
     (tester) async {
       final scanner = await launch(
         tester,
@@ -206,20 +206,40 @@ void main() {
       expect(route, isNotNull);
       expect(find.textContaining('m remaining'), findsOneWidget);
 
-      final beforeLoss = position()!;
       scanner.round(8200000, {'B2': -80});
       await tester.pump(const Duration(milliseconds: 220));
-      await tester.pump(const Duration(seconds: 4));
-      expect(position(), beforeLoss);
+      final beforeFallbackTick = position()!;
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(position(), closeTo(beforeFallbackTick + .5, 1e-9));
+      final home = tester.widget<MapHome>(find.byType(MapHome));
+      expect(home.navigationFix?.value.held, isFalse);
+      expect(home.navigationFix?.value.radioNanos, isNull);
       expect(find.text('Position signal reduced'), findsOneWidget);
+      final updatedRoute = tester
+          .widget<CorridorMap>(find.byType(CorridorMap))
+          .route!
+          .value!;
+      expect(updatedRoute.originMetres, position());
+      expect(updatedRoute.remainingMetres, lessThan(route!.remainingMetres));
+
+      // The last usable range ages out without changing scanner availability.
+      scanner.round(12200000, {'B2': -120});
+      await tester.pump(const Duration(milliseconds: 220));
+      final beforeHold = position()!;
+      await tester.pump(const Duration(seconds: 4));
+      expect(position(), beforeHold);
+      expect(find.byKey(_marker), paintsExactlyCountTimes(#drawCircle, 2));
+      expect(find.text('Position signal reduced'), findsOneWidget);
+      expect(find.text('Destination Reached'), findsNothing);
       expect(
         tester.widget<CorridorMap>(find.byType(CorridorMap)).route?.value,
         isNotNull,
       );
-      scanner.round(8800000, {'B2': -79, 'B3': -63});
+      scanner.round(16600000, {'B2': -79, 'B3': -63});
       await tester.pump(const Duration(milliseconds: 220));
+      final beforeRecovery = position()!;
       await tester.pump(const Duration(milliseconds: 500));
-      expect(position(), closeTo(beforeLoss + .5, 1e-9));
+      expect(position(), closeTo(beforeRecovery + .5, 1e-9));
       await tester.tap(find.byTooltip('Settings'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Positioning'));
@@ -244,6 +264,30 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('Simple retains the saved marker when Bluetooth is disabled', (
+    tester,
+  ) async {
+    final scanner = await launch(
+      tester,
+      savedAlignment: _savedAlignment,
+      savedPosition: PositionSnapshot(
+        metres: 4,
+        timestamp: DateTime.utc(2026, 12, 14),
+        confidence: .6,
+        direction: CorridorDirection.uncertain,
+      ),
+      options: const PositioningOptions(simpleTwoBeaconTracking: true),
+    );
+    scanner.controller.add(
+      const BleScanState(BleScanStatus.bluetoothOff, 2300000),
+    );
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.byKey(_marker), paintsExactlyCountTimes(#drawCircle, 2));
+    expect(find.textContaining('Bluetooth is off'), findsWidgets);
+    expect(find.text('Position signal reduced'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets(
     'heading from the foreground motion subscription works while BLE is unavailable',

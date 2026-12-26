@@ -436,9 +436,14 @@ class _NavigationStatus extends StatelessWidget {
     final simple = positioningOptions?.value.simpleTwoBeaconTracking ?? false;
     final acquiring = acquisitionStatus?.value;
     final signalNotice = simple && acquiring != BleAcquisitionStatus.available
-        ? acquiring?.label ?? (heldAge == null ? null : 'Position signal reduced')
+        ? acquiring?.label ??
+              (heldAge == null ? null : 'Position signal reduced')
         : null;
-    if (aligned && position != null && selected == null && heldAge == null && signalNotice == null) {
+    if (aligned &&
+        position != null &&
+        selected == null &&
+        heldAge == null &&
+        signalNotice == null) {
       return const SizedBox.shrink();
     }
     if (simple && aligned && position != null && selected == null) {
@@ -458,8 +463,12 @@ class _NavigationStatus extends StatelessWidget {
     } else if (alignmentPending) {
       status = 'Map alignment pending';
     } else if (simple) {
-      status = position == null && acquiring == BleAcquisitionStatus.waitingForReadings
-          ? 'Waiting for two usable beacons' : signalNotice ?? 'Position signal reduced';
+      status =
+          position == null &&
+              (acquiring == null ||
+                  acquiring == BleAcquisitionStatus.waitingForReadings)
+          ? 'Waiting for two usable beacons'
+          : signalNotice ?? 'Position signal reduced';
     } else if (heldAge != null && position != null) {
       status = 'Last known position · ${heldAge.inSeconds}s ago';
     } else {
@@ -507,7 +516,10 @@ class _NavigationStatus extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (selected != null && signalNotice != null && signalNotice != status && !alignmentPending)
+                  if (selected != null &&
+                      signalNotice != null &&
+                      signalNotice != status &&
+                      !alignmentPending)
                     Text(signalNotice, style: text.bodySmall),
                   if (alignmentPending && selected != null)
                     const Text('Map alignment pending'),

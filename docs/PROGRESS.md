@@ -284,6 +284,14 @@ Phase 2 starts with a foreground BLE advertisement adapter, Android permission a
 - Scoped `dart format` exited 0. `flutter analyze --no-pub` found no issues. `flutter test --no-pub --timeout 60s --reporter expanded` passed all 292 tests with archived Android replays enabled. The suite includes eight added tests for fixed updates, pair changes, restart and mode restoration, heading fallback and offline manual alignment, configured doorway projection and BLE-only navigation.
 - `flutter build apk --debug --no-pub` succeeded in 43.8 seconds of Gradle assembly. Android `apksigner` verified the v2 signature on `build/app/outputs/flutter-apk/app-debug.apk`. SHA-256 `D51749721760DEA10E3B0481B3564418F7A28C390A6EEA50693B4EA12D996A69`. Physical BLE, compass and doorway trials remain open.
 
+## Simple tracking single-beacon fallback for 15 Dec 2026
+
+- The Simple tracker now uses fresh calibrated ranges from the production BLE pipeline. It remembers the latest pair's corridor edge, uses a single range when geometry or recent position resolves the direction and holds the marker when the position stays ambiguous. After a restart the saved marker remains visible while a pair establishes a new edge. The 0.50 m movement cap and 500 ms cadence apply during fallback and recovery.
+- The same displayed position continues to drive the route. Held or ambiguous positions cannot confirm arrival. The map retains any available heading and reports signal loss separately from Bluetooth or permission failures. Positioning Monitor reports the actual method, edge, ranges, target, marker, applied increment, confidence and reason. [Algorithm and diagnostics](STEP_POSITION_INTEGRATION.md#simple-two-beacon-tracking)
+- Main implementation files are `lib/engine/localization/simple_two_beacon_tracking.dart`, `lib/engine/localization/nearest_two_beacon_estimator.dart`, `lib/app/fusion_controller.dart`, the map display and Positioning Monitor. Regression tests cover both directions, range ambiguity, edge limits, loss and recovery, restart, marker and heading visibility, and routing across the transitions.
+- Scoped `dart format` exited 0. `flutter analyze --no-pub` found no issues and `flutter test --no-pub --timeout 60s --reporter expanded` passed all 297 tests with the archived replays enabled. `flutter build apk --debug --no-pub` succeeded in 33.7 seconds of Gradle assembly. Android `apksigner` verified the v2 signature. APK SHA-256 `27D6770427B8AE392B19C27A3C49A92FB634C9B48756B8F636665FF9C749E0C7`.
+- No Android device was attached. Walk both directions near B2 with selective beacon obstruction, interrupt all signals, then verify recovery and doorway arrivals against surveyed positions. [Field protocol](TESTING.md#simple-tracking-room-routes-and-heading)
+
 ## Session record template
 Date / commit / phase:
 Work completed:

@@ -110,7 +110,11 @@ final class SimpleTwoBeaconTracking {
       return;
     }
     if (availableBeacons == 0) _hasSideEvidence = false;
-    _hold(availableBeacons == 0 ? 'No fresh usable ranges' : 'No usable corridor pair');
+    _hold(
+      availableBeacons == 0
+          ? 'No fresh usable ranges'
+          : 'No usable corridor pair',
+    );
   }
 
   void _followSingle(SingleBeaconRange single) {
@@ -124,7 +128,9 @@ final class SimpleTwoBeaconTracking {
     final end = activeEdge.endMetres;
     final anchor = single.anchor.along;
     final distance = single.reading.estimate.metres;
-    if (!distance.isFinite || distance <= 0 || distance > single.anchor.maximumUsableDistance) {
+    if (!distance.isFinite ||
+        distance <= 0 ||
+        distance > single.anchor.maximumUsableDistance) {
       _hold('Remaining range is invalid');
       return;
     }
@@ -141,14 +147,17 @@ final class SimpleTwoBeaconTracking {
     final double candidate;
     if (anchor <= start || anchor >= end) {
       candidate = anchor <= start ? towardEnd : towardStart;
-      if ((anchor < start && candidate < start) || (anchor > end && candidate > end)) {
+      if ((anchor < start && candidate < start) ||
+          (anchor > end && candidate > end)) {
         _hold('Remaining range does not reach the last edge');
         return;
       }
     } else if (lowerFits && upperFits) {
       final lowerGap = (previous - towardStart).abs();
       final upperGap = (previous - towardEnd).abs();
-      if (!_hasSideEvidence || previous < start || previous > end ||
+      if (!_hasSideEvidence ||
+          previous < start ||
+          previous > end ||
           (lowerGap - upperGap).abs() < uncertainty) {
         _hold('Two possible positions on the edge; previous side is unclear');
         return;
@@ -168,16 +177,24 @@ final class SimpleTwoBeaconTracking {
     final alternate = candidate == towardStart ? towardEnd : towardStart;
     final alternateGap = (alternate - alternate.clamp(start, end)).abs();
     method = SimpleTrackingMethod.singleBeacon;
-    reason = clamped ? 'Range limited to the edge boundary'
-        : historyResolved ? 'Previous position resolves the two projections'
+    reason = clamped
+        ? 'Range limited to the edge boundary'
+        : historyResolved
+        ? 'Previous position resolves the two projections'
         : 'Only one direction fits the last edge';
     target = (
       metres: bounded,
       uncertaintyMetres: uncertainty,
-      confidence: (historyResolved || clamped ? .65 : .90) *
-          (extrapolated ? .80 : 1.0) / (1 + uncertainty),
+      confidence:
+          (historyResolved || clamped ? .65 : .90) *
+          (extrapolated ? .80 : 1.0) /
+          (1 + uncertainty),
       timestampMicros: single.reading.timestampMicros,
-      supportsArrival: !historyResolved && !clamped && !extrapolated && alternateGap > uncertainty,
+      supportsArrival:
+          !historyResolved &&
+          !clamped &&
+          !extrapolated &&
+          alternateGap > uncertainty,
     );
     _hasSideEvidence = true;
   }
@@ -201,7 +218,8 @@ final class SimpleTwoBeaconTracking {
     if (next == null || current == null) return;
     final delta = next - current;
     final updated = delta.abs() <= maximumStepMetres
-        ? next : current + delta.sign * maximumStepMetres;
+        ? next
+        : current + delta.sign * maximumStepMetres;
     appliedIncrementMetres = updated - current;
     metres = updated;
   }

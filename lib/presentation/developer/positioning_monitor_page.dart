@@ -9,6 +9,7 @@ import '../../app/fingerprint_reference.dart';
 import '../../app/fusion_controller.dart';
 import '../../config/positioning_options.dart';
 import '../../config/site_config.dart';
+import '../../engine/localization/simple_two_beacon_tracking.dart';
 import '../../engine/motion/relaxed_step_detector.dart';
 import '../../engine/rssi/rssi_filter.dart';
 import '../../infrastructure/ble/ble_scanner.dart';
@@ -213,7 +214,9 @@ class _PositioningMonitorPageState extends State<PositioningMonitorPage> {
         'fingerprint_m': _fingerprint?.metres,
         'known_m': _known,
         'absolute_error_m': _error,
-        'confidence': _controller.service.confidence,
+        'confidence': _controller.usesSimpleTracking
+            ? simple.confidence
+            : _controller.service.confidence,
         'accepted_steps': _accepted,
         'rejected_steps': _rejected,
         'ble_filter': _controller.options.filter.name,
@@ -224,6 +227,8 @@ class _PositioningMonitorPageState extends State<PositioningMonitorPage> {
           'simple_available_beacons': simple.availableBeacons,
           'simple_last_edge_start_id': simple.edge?.startId,
           'simple_last_edge_end_id': simple.edge?.endId,
+          'simple_last_edge_start_m': simple.edge?.startMetres,
+          'simple_last_edge_end_m': simple.edge?.endMetres,
           'simple_remaining_beacon_id': simple.remainingBeaconId,
           'simple_remaining_range_m': simple.remainingRangeMetres,
           'simple_target_m': simple.targetMetres,
@@ -392,26 +397,30 @@ class _PositioningMonitorPageState extends State<PositioningMonitorPage> {
               ),
             if (pair.rangeClamped)
               const Text('Nearest distance clamped to the segment endpoint'),
-          ] else if (!controller.usesSimpleTracking && controller.options.estimator.usesBeaconPair)
+          ] else if (!controller.usesSimpleTracking &&
+              controller.options.estimator.usesBeaconPair)
             const Text(
               'Awaiting a usable pair of fresh beacons on the corridor',
             ),
-          Text(
-            'Stationary hold ${service.stationaryPositionHeld
-                ? 'holding position'
-                : controller.options.stationaryHold
-                ? 'enabled'
-                : 'off'}',
-          ),
+          if (!controller.usesSimpleTracking)
+            Text(
+              'Stationary hold ${service.stationaryPositionHeld
+                  ? 'holding position'
+                  : controller.options.stationaryHold
+                  ? 'enabled'
+                  : 'off'}',
+            ),
           const Text(
             'Distance profiles are selectable in Settings. Fingerprint preview is diagnostic.',
           ),
-          if (!controller.usesSimpleTracking) Text(
-            'Available ${quality?.availableBeacons ?? 0} · Usable ${quality?.usedBeaconIds.length ?? 0}',
-          ),
-          if (!controller.usesSimpleTracking) Text(
-            'Used for BLE measurement ${quality?.measurement == null ? '—' : quality!.usedBeaconIds.join(' + ')}',
-          ),
+          if (!controller.usesSimpleTracking)
+            Text(
+              'Available ${quality?.availableBeacons ?? 0} · Usable ${quality?.usedBeaconIds.length ?? 0}',
+            ),
+          if (!controller.usesSimpleTracking)
+            Text(
+              'Used for BLE measurement ${quality?.measurement == null ? '—' : quality!.usedBeaconIds.join(' + ')}',
+            ),
           Text(
             'Raw BLE (raw RSSI) ${_fmt(raw.positionMeters, ' m')} · ${raw.status.name}',
           ),
@@ -430,12 +439,14 @@ class _PositioningMonitorPageState extends State<PositioningMonitorPage> {
           Text(
             'Fingerprint preview ${_fmt(_fingerprint?.metres, ' m')} · Score ${_fmt(_fingerprint?.score)}',
           ),
-          Text(
-            'Final fused position ${_fmt(service.positionMetres, ' m')} · Marker ${_fmt(controller.displayedMetres.value, ' m')}',
-          ),
-          Text(
-            'Confidence ${_fmt(service.confidence)} · ${controller.motion.name} · $direction',
-          ),
+          if (!controller.usesSimpleTracking) ...[
+            Text(
+              'Final fused position ${_fmt(service.positionMetres, ' m')} · Marker ${_fmt(controller.displayedMetres.value, ' m')}',
+            ),
+            Text(
+              'Confidence ${_fmt(service.confidence)} · ${controller.motion.name} · $direction',
+            ),
+          ],
           Text(
             'Relocalization ${controller.acquisitionStatus.value.label} · ${service.decision.name}',
           ),
@@ -557,11 +568,19 @@ class _PositioningMonitorPageState extends State<PositioningMonitorPage> {
     final edge = state.edge;
     return [
       Text('Usable beacons ${state.availableBeacons}'),
-      Text('Last active edge ${edge == null ? '—' : '${edge.startId} → ${edge.endId} (${_fmt(edge.startMetres, ' m')} to ${_fmt(edge.endMetres, ' m')})'}'),
+      Text(
+        'Last active edge ${edge == null ? '—' : '${edge.startId} → ${edge.endId} (${_fmt(edge.startMetres, ' m')} to ${_fmt(edge.endMetres, ' m')})'}',
+      ),
       if (state.remainingBeaconId case final id?)
-        Text('Remaining beacon $id · Range ${_fmt(state.remainingRangeMetres, ' m')}'),
-      Text('Target ${_fmt(state.targetMetres, ' m')} · Displayed ${_fmt(state.displayedMetres, ' m')}'),
-      Text('Applied increment ${_fmt(state.appliedIncrementMetres, ' m')} · Confidence ${_fmt(state.confidence)}'),
+        Text(
+          'Remaining beacon $id · Range ${_fmt(state.remainingRangeMetres, ' m')}',
+        ),
+      Text(
+        'Target ${_fmt(state.targetMetres, ' m')} · Displayed ${_fmt(state.displayedMetres, ' m')}',
+      ),
+      Text(
+        'Applied increment ${_fmt(state.appliedIncrementMetres, ' m')} · Confidence ${_fmt(state.confidence)}',
+      ),
       Text(state.reason),
     ];
   }
@@ -584,9 +603,18 @@ class _PositioningMonitorPageState extends State<PositioningMonitorPage> {
     final quality = _controller.quality?.beacons[beacon.id];
     final calibration = scanner.calibrationFor(beacon.id);
     final fresh = _controller.radio.radioReadings.containsKey(beacon.id);
-    final used =
-        _controller.quality?.measurement != null &&
-        (_controller.quality?.usedBeaconIds.contains(beacon.id) ?? false);
+    final simple = _controller.simpleTrackingDiagnostics;
+    final used = _controller.usesSimpleTracking
+        ? switch (simple.method) {
+            SimpleTrackingMethod.twoBeacon =>
+              _controller.simplePair?.contributors.containsKey(beacon.id) ??
+                  false,
+            SimpleTrackingMethod.singleBeacon =>
+              simple.remainingBeaconId == beacon.id,
+            SimpleTrackingMethod.hold => false,
+          }
+        : _controller.quality?.measurement != null &&
+              (_controller.quality?.usedBeaconIds.contains(beacon.id) ?? false);
     final reason = !beacon.enabled
         ? 'Disabled'
         : reading == null
